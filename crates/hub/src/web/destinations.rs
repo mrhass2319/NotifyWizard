@@ -32,7 +32,9 @@ pub async fn list(State(state): State<AppState>, ctx: AuthCtx, headers: HeaderMa
     let mut dests: Vec<Destination> = state.repo.ws_list(&ctx.ws).await?;
     dests.sort_by(|a, b| a.name.cmp(&b.name));
     let rows: Vec<_> = dests.iter().map(dest_row).collect();
-    let services: Vec<_> = apprise_rs::services()
+    let mut catalog = apprise_rs::services();
+    catalog.sort_by_key(|s| s.name.to_ascii_lowercase());
+    let services: Vec<_> = catalog
         .into_iter()
         .map(|s| {
             context! {

@@ -63,7 +63,8 @@ const CORE: &[(&ServiceInfo, ParseFn)] = &[
 pub(crate) type NativeFn = fn(&str) -> Option<Result<Box<dyn Notifier>, ParseError>>;
 
 /// Native `https://` webhook URLs recognised for well-known providers.
-const CORE_NATIVE: &[NativeFn] = &[discord::parse_native, slack::parse_native, gchat::parse_native, workflows::parse_native];
+const CORE_NATIVE: &[NativeFn] =
+    &[discord::parse_native, slack::parse_native, gchat::parse_native, workflows::parse_native];
 
 const BATCHES: &[&[(&ServiceInfo, ParseFn)]] = &[
     CORE,

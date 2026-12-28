@@ -48,7 +48,11 @@ The **Connections** page in the hub shows each app's exact capabilities and setu
 
 ## Delivery
 
-- **apprise-rs (20 services):** email (`mailto`/`mailtos`), Discord, Slack, Teams Workflows, Telegram, Matrix, ntfy, Gotify, Pushover, Pushbullet, Signal, Mattermost, Rocket.Chat, Google Chat, Home Assistant, JSON/form/XML webhooks, Zulip, Bark and PagerDuty. The full catalog is listed on the Destinations page. Remaining Apprise services will be added in later tiers.
+- **apprise-rs (200+ services):** a Rust port of every network-capable upstream Apprise plugin.
+  - Chat and workspace apps, social networks, mobile push, incident and ops tools, about 50 SMS gateways, transactional email and cloud APIs (SES/SNS/Graph/FCM/Web Push).
+  - Non-HTTP protocols: MQTT, IRC, XMPP, AMQP, SMPP, remote syslog, Growl and APRS.
+  - The core set (email, Discord, Slack, Teams, Telegram, Matrix, ntfy, Gotify, Pushover and more) has the deepest contract tests.
+  - The full searchable catalog is on the Destinations page; see [crates/apprise-rs/README.md](crates/apprise-rs/README.md).
 - **Resend:** HTML and text email sent with `Idempotency-Key` = delivery id. Delivery, bounce and complaint statuses arrive through signed webhooks at `/webhooks/resend/<workspace>`.
 - **Retries:** exponential backoff (30 s·2ⁿ, capped at 1 h, 8 attempts, then `dead`). If an Apprise result is ambiguous, the delivery is marked `unknown` and must be replayed by an operator, which avoids duplicate sends.
 
@@ -83,7 +87,7 @@ An end-to-end smoke test (hub + connector + Sonarr webhook + local sink) lives i
 
 - App support has been checked against upstream source code and API specs, not against live app instances.
 - Whisparr Eros, Unpackerr `/api/history`, and the BookOrbit/Shelfmark request response shapes are assumed.
-- `apprise-rs` covers 20 of roughly 120 Apprise services. It does not support attachments.
+- `apprise-rs` ports every network-capable Apprise plugin. It doesn't port the desktop, OS, printer or USB plugins, and it doesn't support attachments. Tier-2 services are contract-tested against mocks only, not live accounts.
 - Storage is the local filesystem only: one hub instance per data directory.
 
 ## License

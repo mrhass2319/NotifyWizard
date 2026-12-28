@@ -157,7 +157,7 @@ fn native_urls_and_dispatch() {
     let long = format!("json://h.example.com/{}", "a".repeat(2100));
     assert!(matches!(parse(&long), Err(ParseError::InvalidUrl(_))));
     let catalog = services();
-    assert_eq!(catalog.len(), 21);
+    assert!(catalog.len() >= 200, "catalog has {} services", catalog.len());
     let mut schemas: Vec<_> = catalog.iter().flat_map(|s| s.schemas.iter()).collect();
     let n = schemas.len();
     schemas.sort();
@@ -475,4 +475,38 @@ async fn connection_failure_is_transient() {
     let n = parse(&format!("ntfy://127.0.0.1:{port}/alerts")).expect("parse");
     let o = n.send(&Transport::for_tests(), &msg()).await;
     assert!(matches!(o, Outcome::Transient { .. }), "{o:?}");
+}
+
+#[test]
+fn catalog_is_consistent() {
+    let mut ids = std::collections::HashSet::new();
+    let mut schemas = std::collections::HashMap::new();
+    for info in services() {
+        assert!(ids.insert(info.id), "duplicate service id {}", info.id);
+        assert!(!info.schemas.is_empty(), "{} has no schemas", info.id);
+        for s in info.schemas {
+            assert!(s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()), "{}: bad schema {s}", info.id);
+            if let Some(other) = schemas.insert(*s, info.id) {
+                panic!("schema {s} registered by both {other} and {}", info.id);
+            }
+        }
+        assert!(info.docs_url.starts_with("https://"), "{}: docs_url", info.id);
+        let scheme = info.example.split("://").next().unwrap_or_default();
+        assert!(
+            info.schemas.contains(&scheme) || matches!(scheme, "https" | "http"),
+            "{}: example {} uses a foreign scheme",
+            info.id,
+            info.example
+        );
+    }
+}
+
+proptest! {
+    #[test]
+    fn parse_never_panics_for_any_schema(idx in 0usize..1000, rest in "[ -~]{0,120}") {
+        let all = services();
+        let info = all[idx % all.len()];
+        let schema = info.schemas[idx % info.schemas.len()];
+        let _ = parse(&format!("{schema}://{rest}"));
+    }
 }
