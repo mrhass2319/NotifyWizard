@@ -1,0 +1,73 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/shared-types",
+    "crates/objstore",
+    "crates/apprise-rs",
+    "crates/resend-client",
+    "crates/templates",
+    "crates/adapters",
+    "crates/connector",
+    "crates/hub",
+]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "MIT"
+rust-version = "1.85"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+
+[workspace.dependencies]
+shared-types = { path = "crates/shared-types" }
+objstore = { path = "crates/objstore" }
+apprise-rs = { path = "crates/apprise-rs" }
+resend-client = { path = "crates/resend-client" }
+templates = { path = "crates/templates" }
+adapters = { path = "crates/adapters" }
+
+tokio = { version = "1", features = ["full"] }
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_urlencoded = "0.7"
+toml = "0.8"
+thiserror = "2"
+anyhow = "1"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
+url = { version = "2", features = ["serde"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip"] }
+axum = { version = "0.8", features = ["macros", "form"] }
+axum-extra = { version = "0.10", features = ["cookie"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["set-header", "trace", "limit", "timeout"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+secrecy = { version = "0.10", features = ["serde"] }
+zeroize = { version = "1", features = ["derive"] }
+subtle = "2"
+rand = "0.8"
+base64 = "0.22"
+hex = "0.4"
+hmac = "0.12"
+sha2 = "0.10"
+aes-gcm = "0.10"
+crypto_box = { version = "0.9", features = ["seal"] }
+argon2 = "0.5"
+totp-rs = { version = "5", features = ["gen_secret", "otpauth"] }
+openidconnect = { version = "4", default-features = false, features = ["reqwest", "rustls-tls"] }
+minijinja = { version = "2", default-features = false, features = ["builtins", "debug", "macros", "multi_template", "adjacent_loop_items", "speedups"] }
+ammonia = "4"
+pulldown-cmark = { version = "0.12", default-features = false, features = ["html"] }
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls-tls", "hostname"] }
+governor = "0.8"
+fs2 = "0.4"
+tempfile = "3"
+wiremock = "0.6"
+proptest = "1"
