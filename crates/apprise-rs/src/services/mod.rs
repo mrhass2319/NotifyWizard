@@ -24,9 +24,19 @@ pub(crate) mod webhook;
 pub(crate) mod workflows;
 pub(crate) mod zulip;
 
-type ParseFn = fn(&str) -> Result<Box<dyn Notifier>, ParseError>;
+// Tier 2 batches (each owns its folder and exports REGISTRY + NATIVE).
+pub(crate) mod chat;
+pub(crate) mod cloud;
+pub(crate) mod ops;
+pub(crate) mod proto;
+pub(crate) mod push;
+pub(crate) mod sms_a;
+pub(crate) mod sms_b;
+pub(crate) mod social;
 
-const REGISTRY: &[(&ServiceInfo, ParseFn)] = &[
+pub(crate) type ParseFn = fn(&str) -> Result<Box<dyn Notifier>, ParseError>;
+
+const CORE: &[(&ServiceInfo, ParseFn)] = &[
     (&email::INFO, email::parse),
     (&discord::INFO, discord::parse),
     (&slack::INFO, slack::parse),
@@ -50,29 +60,60 @@ const REGISTRY: &[(&ServiceInfo, ParseFn)] = &[
     (&pagerduty::INFO, pagerduty::parse),
 ];
 
-type NativeFn = fn(&str) -> Option<Result<Box<dyn Notifier>, ParseError>>;
+pub(crate) type NativeFn = fn(&str) -> Option<Result<Box<dyn Notifier>, ParseError>>;
 
 /// Native `https://` webhook URLs recognised for well-known providers.
-const NATIVE: &[NativeFn] = &[discord::parse_native, slack::parse_native, gchat::parse_native, workflows::parse_native];
+const CORE_NATIVE: &[NativeFn] = &[discord::parse_native, slack::parse_native, gchat::parse_native, workflows::parse_native];
+
+const BATCHES: &[&[(&ServiceInfo, ParseFn)]] = &[
+    CORE,
+    chat::REGISTRY,
+    social::REGISTRY,
+    push::REGISTRY,
+    ops::REGISTRY,
+    sms_a::REGISTRY,
+    sms_b::REGISTRY,
+    cloud::REGISTRY,
+    proto::REGISTRY,
+];
+
+const NATIVE_BATCHES: &[&[NativeFn]] = &[
+    CORE_NATIVE,
+    chat::NATIVE,
+    social::NATIVE,
+    push::NATIVE,
+    ops::NATIVE,
+    sms_a::NATIVE,
+    sms_b::NATIVE,
+    cloud::NATIVE,
+    proto::NATIVE,
+];
+
+fn registry() -> impl Iterator<Item = &'static (&'static ServiceInfo, ParseFn)> {
+    BATCHES.iter().flat_map(|b| b.iter())
+}
+
+fn natives() -> impl Iterator<Item = &'static NativeFn> {
+    NATIVE_BATCHES.iter().flat_map(|b| b.iter())
+}
 
 pub(crate) fn parse(schema: &str, url: &str) -> Result<Box<dyn Notifier>, ParseError> {
     if schema == "https" || schema == "http" {
-        for native in NATIVE {
+        for native in natives() {
             if let Some(r) = native(url) {
                 return r;
             }
         }
         return Err(ParseError::UnsupportedSchema(schema.to_string()));
     }
-    REGISTRY
-        .iter()
+    registry()
         .find(|(info, _)| info.schemas.contains(&schema))
         .map(|(_, parse)| parse(url))
         .unwrap_or_else(|| Err(ParseError::UnsupportedSchema(schema.to_string())))
 }
 
 pub(crate) fn catalog() -> Vec<&'static ServiceInfo> {
-    REGISTRY.iter().map(|(info, _)| *info).collect()
+    registry().map(|(info, _)| *info).collect()
 }
 
 pub(crate) const MASK: &str = "****";

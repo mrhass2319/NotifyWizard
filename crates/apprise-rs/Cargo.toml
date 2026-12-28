@@ -30,6 +30,20 @@ ammonia.workspace = true
 lettre = { workspace = true, optional = true }
 chrono.workspace = true
 percent-encoding = "2"
+hmac.workspace = true
+sha2.workspace = true
+hex.workspace = true
+uuid.workspace = true
+rand.workspace = true
+aes-gcm.workspace = true
+sha1 = "0.10"
+md-5 = "0.10"
+hkdf = "0.12"
+p256 = { version = "0.14", features = ["ecdsa", "ecdh"] }
+k256 = { version = "0.14", features = ["schnorr"] }
+jsonwebtoken = { version = "9", default-features = false }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+webpki-roots = "0.26"
 
 [dev-dependencies]
 wiremock.workspace = true
