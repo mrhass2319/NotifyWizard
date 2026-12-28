@@ -259,3 +259,20 @@ fn key_file_permissions_enforced() {
     assert_eq!(Keyring::from_env().unwrap().primary_kid(), "k1");
     std::env::remove_var(ENV_KEYS_FILE);
 }
+
+#[cfg(unix)]
+#[test]
+fn key_file_group_read_only_tolerated_in_systemd_credentials_dir() {
+    let creds = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let in_creds = creds.path().join("master_keys");
+    let outside = other.path().join("master_keys");
+    fs::write(&in_creds, "x").unwrap();
+    fs::write(&outside, "x").unwrap();
+    std::env::set_var("CREDENTIALS_DIRECTORY", creds.path());
+    assert_eq!(0o440 & forbidden_key_file_bits(&in_creds), 0);
+    assert_ne!(0o444 & forbidden_key_file_bits(&in_creds), 0);
+    assert_ne!(0o440 & forbidden_key_file_bits(&outside), 0);
+    std::env::remove_var("CREDENTIALS_DIRECTORY");
+    assert_ne!(0o440 & forbidden_key_file_bits(&in_creds), 0);
+}

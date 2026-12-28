@@ -1,0 +1,52 @@
+[Unit]
+Description=Arr Apprise connector (LAN webhooks, Apprise ingest, polling)
+Documentation=file:///usr/share/doc/arr-apprise/LINUX_INSTALL.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=arr-apprise
+Group=arr-apprise
+EnvironmentFile=-/etc/arr-apprise/connector.env
+# Master keys: root-only file on disk, exposed to the service as a private 0400 credential.
+LoadCredential=master_keys:/etc/arr-apprise/connector.keys
+Environment=ARR_APPRISE_MASTER_KEYS_FILE=%d/master_keys
+# data_dir is set in connector.toml
+ExecStart=/usr/local/bin/arr-apprise connector --config /etc/arr-apprise/connector.toml
+Restart=on-failure
+RestartSec=5
+StateDirectory=arr-apprise arr-apprise/connector
+StateDirectoryMode=0700
+UMask=0077
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

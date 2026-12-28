@@ -1,0 +1,13 @@
+# /etc/arr-apprise/connector.toml  (root:arr-apprise, mode 0640)
+# Copy the snippet shown by the hub (Connections -> Add connector) over these values.
+
+# Hub URL. https required, except loopback (hub on the same machine) for testing.
+hub_url = "http://127.0.0.1:8080"
+# Encrypted local store (identity, poll state, outbox). Managed by systemd StateDirectory.
+data_dir = "/var/lib/arr-apprise/connector"
+# Where Sonarr/Radarr/... send webhooks. Use 0.0.0.0:8090 if the apps run on other hosts/containers.
+listen = "0.0.0.0:8090"
+# One-time enrollment token from the hub. Remove after the first successful start.
+enrollment_token = "PASTE_FROM_HUB"
+# How your apps reach this connector (only used in log hints).
+# public_base_url = "http://192.168.1.20:8090"

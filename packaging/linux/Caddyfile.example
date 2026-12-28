@@ -1,0 +1,11 @@
+# Reverse proxy with automatic HTTPS in front of the hub.
+# Public domain (Let's Encrypt):
+notify.example.com {
+	reverse_proxy 127.0.0.1:8080
+}
+
+# LAN-only testing with Caddy's internal CA (trust Caddy's root cert on your client):
+# https://arr-apprise.lan {
+# 	tls internal
+# 	reverse_proxy 127.0.0.1:8080
+# }

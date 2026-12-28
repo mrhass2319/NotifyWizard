@@ -5,17 +5,28 @@ A Rust-only, security-first notification hub for the *Arr stack. Signals from yo
 ```
  LAN                                         Internet-facing
 ┌──────────────────────────────┐  HTTPS    ┌──────────────────────────────────────┐
-│ Sonarr/Radarr/... ──webhook──┤ outbound  │ arr-apprise-hub                      │
+│ Sonarr/Radarr/... ──webhook──┤ outbound  │ arr-apprise hub                      │
 │ Audiobookshelf ──Apprise────▶│ connector ├─▶ events → rules → templates →       │
 │ (polled read-only) ◀──GET────┤  only     │   outbox → apprise-rs / Resend       │
 └──────────────────────────────┘           │ web UI (no JS) · encrypted objstore  │
                                            └──────────────────────────────────────┘
 ```
 
+## Install (Linux, single executable)
+
+Everything ships as one static binary, `arr-apprise`, built for x86_64 and aarch64 with no runtime dependencies. Subcommands: `hub`, `connector`, `genkey`, `gentoken`, `rekey`, `version`. Follow **[docs/LINUX_INSTALL.md](docs/LINUX_INSTALL.md)**: unpack the release tarball, run `sudo ./install.sh`, then open `/setup`.
+
+Build the release artifacts yourself (requires [zig](https://ziglang.org) and `cargo install cargo-zigbuild`):
+
+```sh
+scripts/build_linux_release.sh        # -> dist/arr-apprise-<ver>-linux-{x86_64,aarch64}.tar.gz + SHA256SUMS
+```
+
 ## Crates
 
 | Crate | Purpose |
 |---|---|
+| [`arr-apprise`](crates/arr-apprise) | The single executable: subcommand dispatcher for hub, connector and key tools. |
 | [`hub`](crates/hub) | Multi-user web UI and API, routing, durable outbox, Resend webhooks. See its README for env vars and the security model. |
 | [`connector`](crates/connector) | LAN agent: receives webhooks, `/notify/<key>` Apprise ingest, polls apps, forwards events outbound to the hub. |
 | [`adapters`](crates/adapters) | Per-app webhook parsing, polling and capabilities. |
@@ -59,12 +70,12 @@ The **Connections** page in the hub shows each app's exact capabilities and setu
 ## Quick start (development)
 
 ```sh
-cargo build --release
-export ARR_APPRISE_MASTER_KEYS="k1:$(openssl rand -base64 32)"
+cargo build --release -p arr-apprise
+export ARR_APPRISE_MASTER_KEYS="$(./target/release/arr-apprise genkey k1)"
 ARR_APPRISE_PUBLIC_URL=http://127.0.0.1:8080 ARR_APPRISE_INSECURE_COOKIES=1 \
-  ./target/release/arr-apprise-hub          # prints a one-time setup token
+  ./target/release/arr-apprise hub          # prints a one-time setup token
 # open http://127.0.0.1:8080/setup, then Connections → Add connector
-./target/release/arr-apprise-connector --config connector.toml   # separate master key in production
+./target/release/arr-apprise connector --config connector.toml   # separate master key in production
 ```
 
 Production: run the hub behind a TLS reverse proxy with an `https` public URL. Container builds are in [docker/](docker); see [docker/compose.example.yml](docker/compose.example.yml). Back up the data directory **and** its master keys. Without the keys the data cannot be read.

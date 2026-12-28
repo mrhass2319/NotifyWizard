@@ -7,6 +7,7 @@ pub mod models;
 pub mod oidc;
 pub mod repo;
 pub mod routing;
+pub mod run;
 pub mod security;
 pub mod state;
 pub mod ui;

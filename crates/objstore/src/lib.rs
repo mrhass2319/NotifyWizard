@@ -127,6 +127,22 @@ fn valid_kid(kid: &str) -> bool {
     (1..=32).contains(&kid.len()) && kid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
+/// Permission bits a master key file must not have. systemd `LoadCredential=`
+/// files are `root:root 0440` plus an ACL for the service user, inside a
+/// systemd-managed directory, so group-read is tolerated only there.
+#[cfg(unix)]
+fn forbidden_key_file_bits(path: &std::path::Path) -> u32 {
+    let in_cred_dir = std::env::var_os("CREDENTIALS_DIRECTORY")
+        .and_then(|d| fs::canonicalize(d).ok())
+        .zip(fs::canonicalize(path).ok())
+        .is_some_and(|(dir, file)| file.parent() == Some(dir.as_path()));
+    if in_cred_dir {
+        0o037
+    } else {
+        0o077
+    }
+}
+
 impl Keyring {
     /// Parse `kid:base64key[,kid:base64key...]`. Each key must decode to 32 bytes;
     /// key ids are `[A-Za-z0-9_-]{1,32}`.
@@ -178,7 +194,7 @@ impl Keyring {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                if meta.permissions().mode() & 0o077 != 0 {
+                if meta.permissions().mode() & forbidden_key_file_bits(std::path::Path::new(&path)) != 0 {
                     return Err(StoreError::InvalidKey(
                         "master key file must not be accessible by group/others (chmod 600)".into(),
                     ));

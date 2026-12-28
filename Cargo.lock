@@ -163,6 +163,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "arr-apprise"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "connector",
+ "hub",
+ "objstore",
+ "rand 0.8.8",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "assert-json-diff"
 version = "2.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

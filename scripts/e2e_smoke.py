@@ -6,7 +6,8 @@ Exercises the full pipeline with the real binaries and no external services:
   Sonarr-style webhook -> connector -> hub (rules) -> Apprise json:// -> local sink
 
 Steps:
-  1. Builds `arr-apprise-hub` and `arr-apprise-connector` (`cargo build -p hub -p connector`).
+  1. Builds the single `arr-apprise` executable (`cargo build -p arr-apprise`) and runs
+     `arr-apprise hub` / `arr-apprise connector` (or `--bin <path>` for a prebuilt one).
   2. Starts a local HTTP JSON sink (records POSTs) on a free port.
   3. Starts the hub with a throwaway data dir / master key / setup token, completes
      /setup and signs in with password + TOTP enrolment (TOTP computed here, RFC 6238).
@@ -249,14 +250,16 @@ def main():
     ap = argparse.ArgumentParser(description="Arr Apprise end-to-end smoke test")
     ap.add_argument("--no-build", action="store_true", help="skip cargo build")
     ap.add_argument("--keep", action="store_true", help="keep the work dir (data + logs)")
+    ap.add_argument("--bin", help="path to a prebuilt arr-apprise executable (implies --no-build)")
     args = ap.parse_args()
 
-    if not args.no_build:
-        log("building hub + connector ...")
-        subprocess.run(["cargo", "build", "-q", "-p", "hub", "-p", "connector"], cwd=ROOT, check=True)
+    if not args.no_build and not args.bin:
+        log("building arr-apprise ...")
+        subprocess.run(["cargo", "build", "-q", "-p", "arr-apprise"], cwd=ROOT, check=True)
     target = os.environ.get("CARGO_TARGET_DIR", os.path.join(ROOT, "target"))
-    hub_bin = os.path.join(target, "debug", "arr-apprise-hub")
-    conn_bin = os.path.join(target, "debug", "arr-apprise-connector")
+    exe = os.path.abspath(args.bin) if args.bin else os.path.join(target, "debug", "arr-apprise")
+    hub_bin = [exe, "hub"]
+    conn_bin = [exe, "connector"]
 
     os.makedirs(os.path.join(target, "e2e-smoke"), exist_ok=True)
     work = tempfile.mkdtemp(prefix="run-", dir=os.path.join(target, "e2e-smoke"))
@@ -288,7 +291,7 @@ def main():
                 return fh.read()
 
         log(f"starting hub on {hub_base} (sink on :{sink.port})")
-        start([hub_bin], {
+        start(hub_bin, {
             "ARR_APPRISE_PUBLIC_URL": hub_base,
             "ARR_APPRISE_MASTER_KEYS": hub_key,
             "ARR_APPRISE_DATA_DIR": hub_data,
@@ -367,7 +370,7 @@ def main():
             )
         conn_env = {"ARR_APPRISE_MASTER_KEYS": conn_key}
         log(f"starting connector on {conn_base}")
-        start([conn_bin, "--config", cfg_path], conn_env, "connector.log")
+        start(conn_bin + ["--config", cfg_path], conn_env, "connector.log")
 
         def enrolled():
             _, h, _ = b.get("/connections/sources/new?app=sonarr")
@@ -404,7 +407,7 @@ def main():
             p = procs.pop()
             p.terminate()
             p.wait(15)
-            start([conn_bin, "--config", cfg_path], conn_env, "connector.log")
+            start(conn_bin + ["--config", cfg_path], conn_env, "connector.log")
             wait_for(ready, 20, 1, "connector to load the source after restart")
         check("connector loaded the source config", True)
 
