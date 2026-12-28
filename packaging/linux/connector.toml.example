@@ -1,10 +1,10 @@
-# /etc/arr-apprise/connector.toml  (root:arr-apprise, mode 0640)
+# /etc/notifywizard/connector.toml  (root:notifywizard, mode 0640)
 # Copy the snippet shown by the hub (Connections -> Add connector) over these values.
 
 # Hub URL (https; plain http only for loopback testing).
 hub_url = "https://__HOST__:8443"
 # Encrypted local store (identity, poll state, outbox). Managed by systemd StateDirectory.
-data_dir = "/var/lib/arr-apprise/connector"
+data_dir = "/var/lib/notifywizard/connector"
 # Where Sonarr/Radarr/... send webhooks. Use 0.0.0.0:8090 if the apps run on other hosts/containers.
 listen = "0.0.0.0:8090"
 # One-time enrollment token from the hub. Remove after the first successful start.
@@ -12,7 +12,7 @@ enrollment_token = "PASTE_FROM_HUB"
 
 # Trust ONLY this CA for the hub (the hub's internal CA; the snippet from the hub
 # includes it inline as hub_ca = """..."""). Omit when the hub has a public certificate.
-hub_ca_file = "/var/lib/arr-apprise/hub/internal-ca.pem"
+hub_ca_file = "/var/lib/notifywizard/hub/internal-ca.pem"
 
 # Optional HTTPS for the webhook listener (TLS 1.3 only):
 #   tls = "internal" + tls_names = ["192.168.1.20"]   (own CA -> data_dir/listener-ca.pem)

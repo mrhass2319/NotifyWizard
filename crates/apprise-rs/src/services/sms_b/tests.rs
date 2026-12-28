@@ -256,7 +256,7 @@ async fn notifyre_contract() {
         .and(body_partial_json(json!({
             "body": text(),
             "recipients": [{ "type": "mobile_number", "value": "+15551234567" }],
-            "campaignName": "Arr Apprise",
+            "campaignName": "NotifyWizard",
         })))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"success": true})))
         .expect(1)

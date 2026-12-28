@@ -1,4 +1,4 @@
-//! `arr-apprise-connector` entry point (same as `arr-apprise connector`).
+//! `notifywizard-connector` entry point (same as `notifywizard connector`).
 
 #[tokio::main]
 async fn main() {

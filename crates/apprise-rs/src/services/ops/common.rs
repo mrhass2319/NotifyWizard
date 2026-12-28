@@ -8,7 +8,7 @@ use crate::url::{enc, validate_hostname, AppriseUrl};
 use crate::{Outcome, ParseError, Transport};
 
 /// Apprise `app_desc` equivalent used as a fallback title.
-pub(crate) const APP_DESC: &str = "Arr Apprise Notifications";
+pub(crate) const APP_DESC: &str = "NotifyWizard Notifications";
 
 pub(crate) fn sha256_hex(s: &str) -> String {
     hex::encode(Sha256::digest(s.as_bytes()))

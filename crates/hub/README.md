@@ -1,6 +1,6 @@
-# arr-apprise-hub
+# notifywizard-hub
 
-The internet-facing, multi-user hub of Arr Apprise. It receives normalized
+The internet-facing, multi-user hub of NotifyWizard. It receives normalized
 events from outbound-only connectors. It routes them through rules to Apprise
 destinations (`apprise-rs`) or Resend email, then tracks every delivery. It
 serves a server-rendered admin UI that contains no JavaScript.
@@ -9,27 +9,27 @@ serves a server-rendered admin UI that contains no JavaScript.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `ARR_APPRISE_PUBLIC_URL` | **required** | External origin, e.g. `https://hub.example.com`. Must be `https` unless the host is loopback. Used for Origin/CSRF checks, links, OIDC redirect and HSTS. |
-| `ARR_APPRISE_MASTER_KEYS` / `ARR_APPRISE_MASTER_KEYS_FILE` | **required** | Encryption keys for the object store: `kid:base64(32 bytes)[,kid:...]`. The first key encrypts new writes; the others stay readable for rotation. |
-| `ARR_APPRISE_DATA_DIR` | `./data` | Encrypted object store directory. This is the whole database; back it up together with the keys. |
-| `ARR_APPRISE_BIND` | `127.0.0.1:8080` (`0.0.0.0:8443` with TLS) | Listen address. |
-| `ARR_APPRISE_TLS` | `off` | Built-in HTTPS server (rustls/aws-lc-rs, TLS 1.3 only, X25519MLKEM768 preferred, HTTP/2): `internal` (own name-constrained CA; CA exported to `<data dir>/internal-ca.pem` and shown in Settings), `acme` (Let's Encrypt via TLS-ALPN-01), `files` (PEM chain + key, hot-reloaded) or `off` (behind a TLS proxy). Requires an `https` public URL; rejects `INSECURE_COOKIES` and `TRUST_FORWARDED_FOR`. |
-| `ARR_APPRISE_TLS_NAMES` | unset | Extra DNS names / IPs for `internal` (the public URL host is always included). |
-| `ARR_APPRISE_TLS_CERT_FILE`, `ARR_APPRISE_TLS_KEY_FILE` | unset | Certificate chain and private key for `files`. The key must not be group/other-readable. |
-| `ARR_APPRISE_ACME_ACCEPT_TOS`, `_EMAIL`, `_DOMAINS`, `_STAGING`, `_DIRECTORY` | unset | `acme` mode: ToS acceptance (required), contact, domains (default: public URL host), Let's Encrypt staging, custom https directory. Port 443 must be reachable. |
-| `ARR_APPRISE_HTTP_REDIRECT_BIND` | unset | Optional plain-HTTP listener that only 308-redirects to the public URL. |
-| `ARR_APPRISE_SETUP_TOKEN` | generated | Needed for `/setup` while no users exist. If unset, a token is generated and logged once at startup. Minimum 16 characters. |
-| `ARR_APPRISE_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET` | unset | Enables "Sign in with SSO". Uses authorization code + PKCE + nonce. Redirect URI: `<public url>/auth/oidc/callback`. |
-| `ARR_APPRISE_ALLOW_LOCAL_LOGIN` | `true` | Password + TOTP login. Can only be disabled when OIDC is configured. |
-| `ARR_APPRISE_INSECURE_COOKIES` | `false` | Local plain-http development only. Drops `Secure` and the `__Host-` cookie prefix. |
-| `ARR_APPRISE_TRUST_FORWARDED_FOR` | `false` | Use the last (proxy-appended) `X-Forwarded-For` address as the client IP for rate limiting. Enable only behind exactly one trusted reverse proxy. |
+| `NOTIFYWIZARD_PUBLIC_URL` | **required** | External origin, e.g. `https://hub.example.com`. Must be `https` unless the host is loopback. Used for Origin/CSRF checks, links, OIDC redirect and HSTS. |
+| `NOTIFYWIZARD_MASTER_KEYS` / `NOTIFYWIZARD_MASTER_KEYS_FILE` | **required** | Encryption keys for the object store: `kid:base64(32 bytes)[,kid:...]`. The first key encrypts new writes; the others stay readable for rotation. |
+| `NOTIFYWIZARD_DATA_DIR` | `./data` | Encrypted object store directory. This is the whole database; back it up together with the keys. |
+| `NOTIFYWIZARD_BIND` | `127.0.0.1:8080` (`0.0.0.0:8443` with TLS) | Listen address. |
+| `NOTIFYWIZARD_TLS` | `off` | Built-in HTTPS server (rustls/aws-lc-rs, TLS 1.3 only, X25519MLKEM768 preferred, HTTP/2): `internal` (own name-constrained CA; CA exported to `<data dir>/internal-ca.pem` and shown in Settings), `acme` (Let's Encrypt via TLS-ALPN-01), `files` (PEM chain + key, hot-reloaded) or `off` (behind a TLS proxy). Requires an `https` public URL; rejects `INSECURE_COOKIES` and `TRUST_FORWARDED_FOR`. |
+| `NOTIFYWIZARD_TLS_NAMES` | unset | Extra DNS names / IPs for `internal` (the public URL host is always included). |
+| `NOTIFYWIZARD_TLS_CERT_FILE`, `NOTIFYWIZARD_TLS_KEY_FILE` | unset | Certificate chain and private key for `files`. The key must not be group/other-readable. |
+| `NOTIFYWIZARD_ACME_ACCEPT_TOS`, `_EMAIL`, `_DOMAINS`, `_STAGING`, `_DIRECTORY` | unset | `acme` mode: ToS acceptance (required), contact, domains (default: public URL host), Let's Encrypt staging, custom https directory. Port 443 must be reachable. |
+| `NOTIFYWIZARD_HTTP_REDIRECT_BIND` | unset | Optional plain-HTTP listener that only 308-redirects to the public URL. |
+| `NOTIFYWIZARD_SETUP_TOKEN` | generated | Needed for `/setup` while no users exist. If unset, a token is generated and logged once at startup. Minimum 16 characters. |
+| `NOTIFYWIZARD_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET` | unset | Enables "Sign in with SSO". Uses authorization code + PKCE + nonce. Redirect URI: `<public url>/auth/oidc/callback`. |
+| `NOTIFYWIZARD_ALLOW_LOCAL_LOGIN` | `true` | Password + TOTP login. Can only be disabled when OIDC is configured. |
+| `NOTIFYWIZARD_INSECURE_COOKIES` | `false` | Local plain-http development only. Drops `Secure` and the `__Host-` cookie prefix. |
+| `NOTIFYWIZARD_TRUST_FORWARDED_FOR` | `false` | Use the last (proxy-appended) `X-Forwarded-For` address as the client IP for rate limiting. Enable only behind exactly one trusted reverse proxy. |
 | `RUST_LOG` | `info` | Log filter. |
 
 ## First run
 
 1. Generate a key: `echo "k1:$(openssl rand -base64 32)"` and export it as
-   `ARR_APPRISE_MASTER_KEYS`.
-2. Start the hub. If you did not set `ARR_APPRISE_SETUP_TOKEN`, copy the token
+   `NOTIFYWIZARD_MASTER_KEYS`.
+2. Start the hub. If you did not set `NOTIFYWIZARD_SETUP_TOKEN`, copy the token
    from the log.
 3. Open `<public url>/setup`. Create the first admin account and workspace,
    then enroll TOTP at first sign-in.
@@ -47,7 +47,7 @@ serves a server-rendered admin UI that contains no JavaScript.
   rate-limited per IP and per email, and errors are generic. Unknown users get
   the same timing as known ones.
 - **Sessions.** The token is 32 random bytes held only in a cookie:
-  `__Host-aa_session`, with `HttpOnly`, `Secure` and `SameSite=Strict`. The
+  `__Host-nw_session`, with `HttpOnly`, `Secure` and `SameSite=Strict`. The
   store keeps only its SHA-256. Sessions expire after 12 h, or after 30 min
   idle.
 - **CSRF.** Every POST checks the `Origin`/`Referer` against the public URL. It

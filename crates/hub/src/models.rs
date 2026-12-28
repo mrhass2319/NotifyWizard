@@ -228,7 +228,7 @@ fn default_quota() -> u32 {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            brand: "Arr Apprise".into(),
+            brand: "NotifyWizard".into(),
             resend_api_key: None,
             resend_webhook_secret: None,
             approved_hosts: Vec::new(),

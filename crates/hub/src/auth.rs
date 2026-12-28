@@ -21,9 +21,9 @@ use crate::state::AppState;
 use crate::util::{self, ct_eq};
 use crate::web::AppError;
 
-pub const SESSION_COOKIE: &str = "aa_session";
-pub const PRE_COOKIE: &str = "aa_pre";
-pub const PENDING_COOKIE: &str = "aa_pending";
+pub const SESSION_COOKIE: &str = "nw_session";
+pub const PRE_COOKIE: &str = "nw_pre";
+pub const PENDING_COOKIE: &str = "nw_pending";
 pub const SESSION_ABSOLUTE_HOURS: i64 = 12;
 pub const SESSION_IDLE_MINUTES: i64 = 30;
 pub const PENDING_LOGIN_MINUTES: i64 = 10;
@@ -97,7 +97,7 @@ pub fn new_totp_secret() -> String {
 pub fn totp(secret_b32: &str, account: &str) -> Option<totp_rs::TOTP> {
     let bytes = totp_rs::Secret::Encoded(secret_b32.to_owned()).to_bytes().ok()?;
     let account = account.replace(':', "_");
-    totp_rs::TOTP::new(totp_rs::Algorithm::SHA1, 6, 1, 30, bytes, Some("Arr Apprise".into()), account).ok()
+    totp_rs::TOTP::new(totp_rs::Algorithm::SHA1, 6, 1, 30, bytes, Some("NotifyWizard".into()), account).ok()
 }
 
 /// Verify a TOTP code at unix time `now` (±1 step). Returns the matched time
@@ -385,7 +385,7 @@ impl FromRequest<AppState> for AuthForm {
 }
 
 /// Unauthenticated POST form (login, setup, invite) protected by Origin check
-/// plus a double-submit token bound to the `aa_pre` cookie.
+/// plus a double-submit token bound to the `nw_pre` cookie.
 pub struct PublicForm {
     pub form: FormData,
     pub ip: String,
@@ -411,7 +411,7 @@ impl FromRequest<AppState> for PublicForm {
     }
 }
 
-/// Pre-auth CSRF token: existing `aa_pre` cookie or a fresh one (returned
+/// Pre-auth CSRF token: existing `nw_pre` cookie or a fresh one (returned
 /// with the `Set-Cookie` value to attach).
 pub fn pre_token(state: &AppState, headers: &HeaderMap) -> (String, Option<String>) {
     match state.cookies.read(headers, PRE_COOKIE) {

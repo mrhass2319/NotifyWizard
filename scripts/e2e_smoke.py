@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""End-to-end smoke test for Arr Apprise (hub + connector).
+"""End-to-end smoke test for NotifyWizard (hub + connector).
 
 Exercises the full pipeline with the real binaries and no external services:
 
   Sonarr-style webhook -> connector -> hub (rules) -> Apprise json:// -> local sink
 
 Steps:
-  1. Builds the single `arr-apprise` executable (`cargo build -p arr-apprise`) and runs
-     `arr-apprise hub` / `arr-apprise connector` (or `--bin <path>` for a prebuilt one).
+  1. Builds the single `notifywizard` executable (`cargo build -p notifywizard`) and runs
+     `notifywizard hub` / `notifywizard connector` (or `--bin <path>` for a prebuilt one).
   2. Starts a local HTTP JSON sink (records POSTs) on a free port.
   3. Starts the hub with a throwaway data dir / master key / setup token, completes
      /setup and signs in with password + TOTP enrolment (TOTP computed here, RFC 6238).
@@ -256,21 +256,21 @@ def tree_hits(root, needles):
 # ---- main ------------------------------------------------------------------------
 
 def main():
-    ap = argparse.ArgumentParser(description="Arr Apprise end-to-end smoke test")
+    ap = argparse.ArgumentParser(description="NotifyWizard end-to-end smoke test")
     ap.add_argument("--no-build", action="store_true", help="skip cargo build")
     ap.add_argument("--keep", action="store_true", help="keep the work dir (data + logs)")
     ap.add_argument("--tls", action="store_true",
                     help="run hub and connector with the built-in HTTPS server (internal CA)")
-    ap.add_argument("--bin", help="path to a prebuilt arr-apprise executable (implies --no-build)")
+    ap.add_argument("--bin", help="path to a prebuilt notifywizard executable (implies --no-build)")
     args = ap.parse_args()
     if args.tls and not ssl.HAS_TLSv1_3:
         sys.exit(f"--tls needs a Python linked against OpenSSL with TLS 1.3 (this one: {ssl.OPENSSL_VERSION})")
 
     if not args.no_build and not args.bin:
-        log("building arr-apprise ...")
-        subprocess.run(["cargo", "build", "-q", "-p", "arr-apprise"], cwd=ROOT, check=True)
+        log("building notifywizard ...")
+        subprocess.run(["cargo", "build", "-q", "-p", "notifywizard"], cwd=ROOT, check=True)
     target = os.environ.get("CARGO_TARGET_DIR", os.path.join(ROOT, "target"))
-    exe = os.path.abspath(args.bin) if args.bin else os.path.join(target, "debug", "arr-apprise")
+    exe = os.path.abspath(args.bin) if args.bin else os.path.join(target, "debug", "notifywizard")
     hub_bin = [exe, "hub"]
     conn_bin = [exe, "connector"]
 
@@ -306,16 +306,16 @@ def main():
 
         log(f"starting hub on {hub_base} (sink on :{sink.port})")
         hub_env = {
-            "ARR_APPRISE_PUBLIC_URL": hub_base,
-            "ARR_APPRISE_MASTER_KEYS": hub_key,
-            "ARR_APPRISE_DATA_DIR": hub_data,
-            "ARR_APPRISE_BIND": f"127.0.0.1:{hub_port}",
-            "ARR_APPRISE_SETUP_TOKEN": setup_token,
+            "NOTIFYWIZARD_PUBLIC_URL": hub_base,
+            "NOTIFYWIZARD_MASTER_KEYS": hub_key,
+            "NOTIFYWIZARD_DATA_DIR": hub_data,
+            "NOTIFYWIZARD_BIND": f"127.0.0.1:{hub_port}",
+            "NOTIFYWIZARD_SETUP_TOKEN": setup_token,
         }
         if args.tls:
-            hub_env["ARR_APPRISE_TLS"] = "internal"
+            hub_env["NOTIFYWIZARD_TLS"] = "internal"
         else:
-            hub_env["ARR_APPRISE_INSECURE_COOKIES"] = "1"
+            hub_env["NOTIFYWIZARD_INSECURE_COOKIES"] = "1"
         start(hub_bin, hub_env, "hub.log")
         hub_ca = os.path.join(hub_data, "internal-ca.pem")
         loaded = set()
@@ -404,7 +404,7 @@ def main():
             check("enrollment snippet pins the hub CA", "hub_ca = " in unescape(html) and "BEGIN CERTIFICATE" in html)
             _, shtml, _ = b.get("/settings")
             check("settings page shows the CA fingerprint", "HTTPS certificate authority" in shtml)
-        conn_env = {"ARR_APPRISE_MASTER_KEYS": conn_key}
+        conn_env = {"NOTIFYWIZARD_MASTER_KEYS": conn_key}
         log(f"starting connector on {conn_base}")
         start(conn_bin + ["--config", cfg_path], conn_env, "connector.log")
 

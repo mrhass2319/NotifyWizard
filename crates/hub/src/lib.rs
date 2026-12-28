@@ -1,4 +1,4 @@
-//! Arr Apprise hub: multi-user web UI, connector API, routing and delivery.
+//! NotifyWizard hub: multi-user web UI, connector API, routing and delivery.
 
 pub mod auth;
 pub mod config;

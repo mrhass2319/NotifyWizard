@@ -206,7 +206,7 @@ impl Ws {
         let req = format!(
             "GET {path} HTTP/1.1\r\nHost: {host_hdr}\r\nUser-Agent: {}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
              Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n",
-            concat!("arr-apprise/", env!("CARGO_PKG_VERSION"))
+            concat!("notifywizard/", env!("CARGO_PKG_VERSION"))
         );
         self.write(req.as_bytes()).await?;
         let end = loop {

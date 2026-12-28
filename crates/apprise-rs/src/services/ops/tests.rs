@@ -360,7 +360,7 @@ async fn callmemcp_contract() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/text"))
-        .and(body_partial_json(json!({ "to": "5551234567", "from": "Arr Apprise" })))
+        .and(body_partial_json(json!({ "to": "5551234567", "from": "NotifyWizard" })))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "delivered": true })))
         .expect(1)
         .mount(&server)
@@ -953,7 +953,7 @@ async fn jira_close_contract() {
     Mock::given(method("POST"))
         .and(path("/v2/alerts/a1/close"))
         .and(query_param("identifierType", "alias"))
-        .and(body_partial_json(json!({ "source": "Arr Apprise Notifications" })))
+        .and(body_partial_json(json!({ "source": "NotifyWizard Notifications" })))
         .respond_with(ResponseTemplate::new(202))
         .expect(1)
         .mount(&server)

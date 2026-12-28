@@ -11,7 +11,7 @@ use crate::auth::AuthCtx;
 use crate::state::AppState;
 use crate::web::AppError;
 
-pub const FLASH_COOKIE: &str = "aa_flash";
+pub const FLASH_COOKIE: &str = "nw_flash";
 
 const TEMPLATES: &[(&str, &str)] = &[
     ("base.html", include_str!("../ui/base.html")),

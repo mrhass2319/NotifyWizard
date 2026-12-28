@@ -1,4 +1,4 @@
-//! `arr-apprise-hub` entry point (same as `arr-apprise hub`).
+//! `notifywizard-hub` entry point (same as `notifywizard hub`).
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {

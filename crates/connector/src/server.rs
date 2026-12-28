@@ -83,7 +83,7 @@ fn error(status: StatusCode, msg: &'static str) -> Response {
 
 fn unauthorized() -> Response {
     let mut r = error(StatusCode::UNAUTHORIZED, "unauthorized");
-    r.headers_mut().insert(header::WWW_AUTHENTICATE, header::HeaderValue::from_static("Basic realm=\"arr-apprise\""));
+    r.headers_mut().insert(header::WWW_AUTHENTICATE, header::HeaderValue::from_static("Basic realm=\"notifywizard\""));
     r
 }
 

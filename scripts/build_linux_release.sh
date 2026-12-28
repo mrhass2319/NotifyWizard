@@ -10,16 +10,16 @@ rm -f dist/SHA256SUMS
 for ARCH in x86_64 aarch64; do
   T=$ARCH-unknown-linux-musl
   rustup target add "$T" >/dev/null
-  cargo zigbuild --release --locked -p arr-apprise --target "$T"
-  NAME=arr-apprise-$VER-linux-$ARCH
+  cargo zigbuild --release --locked -p notifywizard --target "$T"
+  NAME=notifywizard-$VER-linux-$ARCH
   STAGE=dist/$NAME
   rm -rf "$STAGE"; mkdir -p "$STAGE"
-  cp "target/$T/release/arr-apprise" "$STAGE/arr-apprise-linux-$ARCH"
+  cp "target/$T/release/notifywizard" "$STAGE/notifywizard-linux-$ARCH"
   cp packaging/linux/* docs/LINUX_INSTALL.md README.md LICENSE NOTICE "$STAGE/"
-  (cd "$STAGE" && sha "arr-apprise-linux-$ARCH" > SHA256SUMS)
+  (cd "$STAGE" && sha "notifywizard-linux-$ARCH" > SHA256SUMS)
   COPYFILE_DISABLE=1 tar --no-xattrs -C dist -czf "dist/$NAME.tar.gz" "$NAME"
-  cp "$STAGE/arr-apprise-linux-$ARCH" dist/
+  cp "$STAGE/notifywizard-linux-$ARCH" dist/
   rm -rf "$STAGE"
 done
-(cd dist && sha ./*.tar.gz arr-apprise-linux-* | sed 's# \./# #' > SHA256SUMS)
+(cd dist && sha ./*.tar.gz notifywizard-linux-* | sed 's# \./# #' > SHA256SUMS)
 cat dist/SHA256SUMS

@@ -13,7 +13,7 @@ pub struct OidcConfig {
     pub client_secret: Option<String>,
 }
 
-/// Built-in HTTPS server settings (`ARR_APPRISE_TLS` != off).
+/// Built-in HTTPS server settings (`NOTIFYWIZARD_TLS` != off).
 #[derive(Clone, Debug)]
 pub struct HubTls {
     pub mode: tls_server::TlsMode,
@@ -62,18 +62,18 @@ pub fn is_loopback_host(url: &Url) -> bool {
 /// Validate and normalize the public URL: http(s), no path/query/fragment
 /// beyond `/`, https unless loopback.
 pub fn parse_public_url(raw: &str) -> anyhow::Result<Url> {
-    let url = Url::parse(raw.trim()).context("ARR_APPRISE_PUBLIC_URL is not a valid URL")?;
+    let url = Url::parse(raw.trim()).context("NOTIFYWIZARD_PUBLIC_URL is not a valid URL")?;
     match url.scheme() {
         "https" => {}
         "http" if is_loopback_host(&url) => {}
-        "http" => bail!("ARR_APPRISE_PUBLIC_URL must use https (http is only allowed for loopback)"),
-        _ => bail!("ARR_APPRISE_PUBLIC_URL must be http(s)"),
+        "http" => bail!("NOTIFYWIZARD_PUBLIC_URL must use https (http is only allowed for loopback)"),
+        _ => bail!("NOTIFYWIZARD_PUBLIC_URL must be http(s)"),
     }
     if url.path() != "/" || url.query().is_some() || url.fragment().is_some() {
-        bail!("ARR_APPRISE_PUBLIC_URL must be an origin without path, e.g. https://hub.example.com");
+        bail!("NOTIFYWIZARD_PUBLIC_URL must be an origin without path, e.g. https://hub.example.com");
     }
     if !url.username().is_empty() || url.password().is_some() {
-        bail!("ARR_APPRISE_PUBLIC_URL must not contain credentials");
+        bail!("NOTIFYWIZARD_PUBLIC_URL must not contain credentials");
     }
     Ok(url)
 }
@@ -91,102 +91,104 @@ fn list(v: Option<String>) -> Vec<String> {
     v.map(|v| v.split(',').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect()).unwrap_or_default()
 }
 
-/// `ARR_APPRISE_TLS` = `off` (default) | `internal` | `files` | `acme`.
+/// `NOTIFYWIZARD_TLS` = `off` (default) | `internal` | `files` | `acme`.
 fn parse_tls(public_url: &Url, env: &dyn Fn(&str) -> Option<String>) -> anyhow::Result<Option<HubTls>> {
-    let kind = env("ARR_APPRISE_TLS").unwrap_or_else(|| "off".into()).to_ascii_lowercase();
-    let host = || public_host(public_url).ok_or_else(|| anyhow!("ARR_APPRISE_PUBLIC_URL has no host"));
+    let kind = env("NOTIFYWIZARD_TLS").unwrap_or_else(|| "off".into()).to_ascii_lowercase();
+    let host = || public_host(public_url).ok_or_else(|| anyhow!("NOTIFYWIZARD_PUBLIC_URL has no host"));
     let mode = match kind.as_str() {
         "off" | "0" | "false" | "no" => return Ok(None),
         "internal" => {
             let mut names = vec![host()?];
-            names.extend(list(env("ARR_APPRISE_TLS_NAMES")));
+            names.extend(list(env("NOTIFYWIZARD_TLS_NAMES")));
             tls_server::TlsMode::Internal { names }
         }
         "files" => tls_server::TlsMode::Files {
-            cert: env("ARR_APPRISE_TLS_CERT_FILE")
-                .ok_or_else(|| anyhow!("ARR_APPRISE_TLS=files requires ARR_APPRISE_TLS_CERT_FILE"))?
+            cert: env("NOTIFYWIZARD_TLS_CERT_FILE")
+                .ok_or_else(|| anyhow!("NOTIFYWIZARD_TLS=files requires NOTIFYWIZARD_TLS_CERT_FILE"))?
                 .into(),
-            key: env("ARR_APPRISE_TLS_KEY_FILE")
-                .ok_or_else(|| anyhow!("ARR_APPRISE_TLS=files requires ARR_APPRISE_TLS_KEY_FILE"))?
+            key: env("NOTIFYWIZARD_TLS_KEY_FILE")
+                .ok_or_else(|| anyhow!("NOTIFYWIZARD_TLS=files requires NOTIFYWIZARD_TLS_KEY_FILE"))?
                 .into(),
         },
         "acme" => {
-            if !env("ARR_APPRISE_ACME_ACCEPT_TOS").and_then(|v| parse_bool(&v)).unwrap_or(false) {
-                bail!("ARR_APPRISE_TLS=acme requires ARR_APPRISE_ACME_ACCEPT_TOS=1 (you agree to the CA's terms of service)");
+            if !env("NOTIFYWIZARD_ACME_ACCEPT_TOS").and_then(|v| parse_bool(&v)).unwrap_or(false) {
+                bail!("NOTIFYWIZARD_TLS=acme requires NOTIFYWIZARD_ACME_ACCEPT_TOS=1 (you agree to the CA's terms of service)");
             }
-            let mut domains = list(env("ARR_APPRISE_ACME_DOMAINS"));
+            let mut domains = list(env("NOTIFYWIZARD_ACME_DOMAINS"));
             if domains.is_empty() {
                 domains.push(host()?);
             }
-            let staging = env("ARR_APPRISE_ACME_STAGING").and_then(|v| parse_bool(&v)).unwrap_or(false);
-            let directory_url = env("ARR_APPRISE_ACME_DIRECTORY").unwrap_or_else(|| {
+            let staging = env("NOTIFYWIZARD_ACME_STAGING").and_then(|v| parse_bool(&v)).unwrap_or(false);
+            let directory_url = env("NOTIFYWIZARD_ACME_DIRECTORY").unwrap_or_else(|| {
                 if staging { tls_server::LETS_ENCRYPT_STAGING } else { tls_server::LETS_ENCRYPT }.to_owned()
             });
             if !directory_url.starts_with("https://") {
-                bail!("ARR_APPRISE_ACME_DIRECTORY must be an https URL");
+                bail!("NOTIFYWIZARD_ACME_DIRECTORY must be an https URL");
             }
             tls_server::TlsMode::Acme(tls_server::AcmeConfig {
                 domains,
-                contact_email: env("ARR_APPRISE_ACME_EMAIL"),
+                contact_email: env("NOTIFYWIZARD_ACME_EMAIL"),
                 directory_url,
             })
         }
-        other => bail!("ARR_APPRISE_TLS must be off, internal, files or acme (got {other:?})"),
+        other => bail!("NOTIFYWIZARD_TLS must be off, internal, files or acme (got {other:?})"),
     };
     if public_url.scheme() != "https" {
-        bail!("ARR_APPRISE_TLS={kind} requires an https:// ARR_APPRISE_PUBLIC_URL");
+        bail!("NOTIFYWIZARD_TLS={kind} requires an https:// NOTIFYWIZARD_PUBLIC_URL");
     }
-    let redirect_bind = env("ARR_APPRISE_HTTP_REDIRECT_BIND")
+    let redirect_bind = env("NOTIFYWIZARD_HTTP_REDIRECT_BIND")
         .map(|v| v.parse::<SocketAddr>())
         .transpose()
-        .context("ARR_APPRISE_HTTP_REDIRECT_BIND must be host:port")?;
+        .context("NOTIFYWIZARD_HTTP_REDIRECT_BIND must be host:port")?;
     Ok(Some(HubTls { mode, redirect_bind }))
 }
 
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
-        let data_dir = PathBuf::from(env_opt("ARR_APPRISE_DATA_DIR").unwrap_or_else(|| "./data".into()));
+        let data_dir = PathBuf::from(env_opt("NOTIFYWIZARD_DATA_DIR").unwrap_or_else(|| "./data".into()));
         let public_url = parse_public_url(
-            &env_opt("ARR_APPRISE_PUBLIC_URL").ok_or_else(|| anyhow!("ARR_APPRISE_PUBLIC_URL is required"))?,
+            &env_opt("NOTIFYWIZARD_PUBLIC_URL").ok_or_else(|| anyhow!("NOTIFYWIZARD_PUBLIC_URL is required"))?,
         )?;
         let tls = parse_tls(&public_url, &env_opt)?;
         let default_bind = if tls.is_some() { "0.0.0.0:8443" } else { "127.0.0.1:8080" };
-        let bind: SocketAddr = env_opt("ARR_APPRISE_BIND")
+        let bind: SocketAddr = env_opt("NOTIFYWIZARD_BIND")
             .unwrap_or_else(|| default_bind.into())
             .parse()
-            .context("ARR_APPRISE_BIND must be host:port")?;
-        let setup_token = env_opt("ARR_APPRISE_SETUP_TOKEN");
+            .context("NOTIFYWIZARD_BIND must be host:port")?;
+        let setup_token = env_opt("NOTIFYWIZARD_SETUP_TOKEN");
         if let Some(t) = &setup_token {
             if t.len() < 16 {
-                bail!("ARR_APPRISE_SETUP_TOKEN must be at least 16 characters");
+                bail!("NOTIFYWIZARD_SETUP_TOKEN must be at least 16 characters");
             }
         }
-        let oidc = match (env_opt("ARR_APPRISE_OIDC_ISSUER"), env_opt("ARR_APPRISE_OIDC_CLIENT_ID")) {
+        let oidc = match (env_opt("NOTIFYWIZARD_OIDC_ISSUER"), env_opt("NOTIFYWIZARD_OIDC_CLIENT_ID")) {
             (Some(issuer), Some(client_id)) => {
-                Some(OidcConfig { issuer, client_id, client_secret: env_opt("ARR_APPRISE_OIDC_CLIENT_SECRET") })
+                Some(OidcConfig { issuer, client_id, client_secret: env_opt("NOTIFYWIZARD_OIDC_CLIENT_SECRET") })
             }
             (None, None) => None,
-            _ => bail!("set both ARR_APPRISE_OIDC_ISSUER and ARR_APPRISE_OIDC_CLIENT_ID (or neither)"),
+            _ => bail!("set both NOTIFYWIZARD_OIDC_ISSUER and NOTIFYWIZARD_OIDC_CLIENT_ID (or neither)"),
         };
-        let insecure_cookies = env_opt("ARR_APPRISE_INSECURE_COOKIES").and_then(|v| parse_bool(&v)).unwrap_or(false);
+        let insecure_cookies = env_opt("NOTIFYWIZARD_INSECURE_COOKIES").and_then(|v| parse_bool(&v)).unwrap_or(false);
         if insecure_cookies && public_url.scheme() == "https" {
-            tracing::warn!("ARR_APPRISE_INSECURE_COOKIES is set while the public URL is https");
+            tracing::warn!("NOTIFYWIZARD_INSECURE_COOKIES is set while the public URL is https");
         }
         if !insecure_cookies && public_url.scheme() == "http" {
-            bail!("an http public URL requires ARR_APPRISE_INSECURE_COOKIES=1 (local development only)");
+            bail!("an http public URL requires NOTIFYWIZARD_INSECURE_COOKIES=1 (local development only)");
         }
-        let allow_local_login = env_opt("ARR_APPRISE_ALLOW_LOCAL_LOGIN").and_then(|v| parse_bool(&v)).unwrap_or(true);
+        let allow_local_login = env_opt("NOTIFYWIZARD_ALLOW_LOCAL_LOGIN").and_then(|v| parse_bool(&v)).unwrap_or(true);
         if !allow_local_login && oidc.is_none() {
-            bail!("ARR_APPRISE_ALLOW_LOCAL_LOGIN=false requires OIDC to be configured");
+            bail!("NOTIFYWIZARD_ALLOW_LOCAL_LOGIN=false requires OIDC to be configured");
         }
         let trust_forwarded_for =
-            env_opt("ARR_APPRISE_TRUST_FORWARDED_FOR").and_then(|v| parse_bool(&v)).unwrap_or(false);
+            env_opt("NOTIFYWIZARD_TRUST_FORWARDED_FOR").and_then(|v| parse_bool(&v)).unwrap_or(false);
         if tls.is_some() && insecure_cookies {
-            bail!("ARR_APPRISE_INSECURE_COOKIES must not be set when the built-in HTTPS server is enabled");
+            bail!("NOTIFYWIZARD_INSECURE_COOKIES must not be set when the built-in HTTPS server is enabled");
         }
         if tls.is_some() && trust_forwarded_for {
             // Clients connect directly; trusting X-Forwarded-For would let them spoof their IP.
-            bail!("ARR_APPRISE_TRUST_FORWARDED_FOR must not be set with the built-in HTTPS server (no proxy in front)");
+            bail!(
+                "NOTIFYWIZARD_TRUST_FORWARDED_FOR must not be set with the built-in HTTPS server (no proxy in front)"
+            );
         }
         Ok(Self {
             data_dir,
@@ -252,7 +254,7 @@ mod tests {
         assert!(tls("https://hub.lan", &[]).unwrap().is_none());
         let t = tls(
             "https://192.168.1.5:8443",
-            &[("ARR_APPRISE_TLS", "internal"), ("ARR_APPRISE_TLS_NAMES", "hub.lan, ,10.0.0.2")],
+            &[("NOTIFYWIZARD_TLS", "internal"), ("NOTIFYWIZARD_TLS_NAMES", "hub.lan, ,10.0.0.2")],
         )
         .unwrap()
         .unwrap();
@@ -261,25 +263,25 @@ mod tests {
             other => panic!("{other:?}"),
         }
         // TLS needs an https public URL.
-        assert!(tls("http://localhost:8080", &[("ARR_APPRISE_TLS", "internal")]).is_err());
-        assert!(tls("https://hub.lan", &[("ARR_APPRISE_TLS", "files")]).is_err());
-        assert!(tls("https://hub.lan", &[("ARR_APPRISE_TLS", "bogus")]).is_err());
+        assert!(tls("http://localhost:8080", &[("NOTIFYWIZARD_TLS", "internal")]).is_err());
+        assert!(tls("https://hub.lan", &[("NOTIFYWIZARD_TLS", "files")]).is_err());
+        assert!(tls("https://hub.lan", &[("NOTIFYWIZARD_TLS", "bogus")]).is_err());
         // ACME requires explicit ToS acceptance and an https directory.
-        assert!(tls("https://hub.example.com", &[("ARR_APPRISE_TLS", "acme")]).is_err());
+        assert!(tls("https://hub.example.com", &[("NOTIFYWIZARD_TLS", "acme")]).is_err());
         let acme = |extra: &[(&str, &str)]| {
-            let mut v = vec![("ARR_APPRISE_TLS", "acme"), ("ARR_APPRISE_ACME_ACCEPT_TOS", "1")];
+            let mut v = vec![("NOTIFYWIZARD_TLS", "acme"), ("NOTIFYWIZARD_ACME_ACCEPT_TOS", "1")];
             v.extend_from_slice(extra);
             tls("https://hub.example.com", &v)
         };
-        match acme(&[("ARR_APPRISE_ACME_STAGING", "1")]).unwrap().unwrap().mode {
+        match acme(&[("NOTIFYWIZARD_ACME_STAGING", "1")]).unwrap().unwrap().mode {
             tls_server::TlsMode::Acme(a) => {
                 assert_eq!(a.domains, ["hub.example.com"]);
                 assert_eq!(a.directory_url, tls_server::LETS_ENCRYPT_STAGING);
             }
             other => panic!("{other:?}"),
         }
-        assert!(acme(&[("ARR_APPRISE_ACME_DIRECTORY", "http://ca.example/dir")]).is_err());
-        let r = acme(&[("ARR_APPRISE_HTTP_REDIRECT_BIND", "0.0.0.0:80")]).unwrap().unwrap();
+        assert!(acme(&[("NOTIFYWIZARD_ACME_DIRECTORY", "http://ca.example/dir")]).is_err());
+        let r = acme(&[("NOTIFYWIZARD_HTTP_REDIRECT_BIND", "0.0.0.0:80")]).unwrap().unwrap();
         assert_eq!(r.redirect_bind, Some("0.0.0.0:80".parse().unwrap()));
     }
 }

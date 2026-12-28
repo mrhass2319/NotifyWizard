@@ -208,7 +208,7 @@ pub async fn create_enrollment(State(state): State<AppState>, f: AuthForm) -> Ap
     state.repo.put_if(repo::ENROLLMENTS, &util::sha256_hex(&token), None, &e).await?;
     state.repo.audit(&ctx.ws, ctx.uid(), "connector.enrollment_created", &name, "").await;
     let mut snippet = format!(
-        "# connector.toml (pass with --config or ARR_APPRISE_CONNECTOR_CONFIG)\nhub_url = \"{}\"\ndata_dir = \"/var/lib/arr-apprise/connector\"\nlisten = \"0.0.0.0:8090\"\nenrollment_token = \"{}\"\n",
+        "# connector.toml (pass with --config or NOTIFYWIZARD_CONNECTOR_CONFIG)\nhub_url = \"{}\"\ndata_dir = \"/var/lib/notifywizard/connector\"\nlisten = \"0.0.0.0:8090\"\nenrollment_token = \"{}\"\n",
         state.origin(),
         token
     );
@@ -231,7 +231,7 @@ pub async fn create_enrollment(State(state): State<AppState>, f: AuthForm) -> Ap
             intro => format!("Enrollment token for connector \"{name}\". It is valid for {ENROLLMENT_HOURS} hour, works once, and is shown only now."),
             secret_items => vec![context! { label => "Enrollment token", value => token }],
             snippet => snippet,
-            snippet_label => "Connector config file (also set ARR_APPRISE_MASTER_KEYS for its encrypted local store)",
+            snippet_label => "Connector config file (also set NOTIFYWIZARD_MASTER_KEYS for its encrypted local store)",
             notes => vec![
                 "Start the connector with this config; it generates its own key pair, enrolls once, and stores its connector token locally.",
                 "The connector only makes outbound HTTPS requests to this hub. Remove enrollment_token from the config after the first successful start.",

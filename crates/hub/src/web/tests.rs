@@ -252,7 +252,7 @@ async fn csrf_missing_token_or_wrong_origin_rejected() {
     assert_eq!(f.post_form(&u, "/settings", &with, None).await, StatusCode::FORBIDDEN);
     let wrong = format!("_csrf=x{}&{body}", u.csrf);
     assert_eq!(f.post_form(&u, "/settings", &wrong, Some(ORIGIN)).await, StatusCode::FORBIDDEN);
-    assert_eq!(f.state.repo.settings(&u.ws).await.expect("s").brand, "Arr Apprise");
+    assert_eq!(f.state.repo.settings(&u.ws).await.expect("s").brand, "NotifyWizard");
     // The correct token and origin succeed (redirect after POST).
     assert_eq!(f.post_form(&u, "/settings", &with, Some(ORIGIN)).await, StatusCode::SEE_OTHER);
     assert_eq!(f.state.repo.settings(&u.ws).await.expect("s").brand, "Changed");

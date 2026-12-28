@@ -1,12 +1,12 @@
-//! `arr-apprise`: one executable for every Arr Apprise role.
+//! `notifywizard`: one executable for every NotifyWizard role.
 //!
 //! ```text
-//! arr-apprise hub [--env-file <path>]
-//! arr-apprise connector [--config <path>] [--env-file <path>]
-//! arr-apprise genkey [kid]
-//! arr-apprise gentoken
-//! arr-apprise rekey <store-dir> [--env-file <path>]
-//! arr-apprise version
+//! notifywizard hub [--env-file <path>]
+//! notifywizard connector [--config <path>] [--env-file <path>]
+//! notifywizard genkey [kid]
+//! notifywizard gentoken
+//! notifywizard rekey <store-dir> [--env-file <path>]
+//! notifywizard version
 //! ```
 
 use std::path::Path;
@@ -17,22 +17,22 @@ use base64::Engine;
 use rand::RngCore;
 
 const USAGE: &str = "\
-arr-apprise — Rust notification hub for the *Arr stack
+notifywizard — Rust notification hub for the *Arr stack
 
 USAGE:
-    arr-apprise <COMMAND> [OPTIONS]
+    notifywizard <COMMAND> [OPTIONS]
 
 COMMANDS:
     hub                 Run the internet-facing hub (web UI + connector API).
-                        Configured with ARR_APPRISE_* environment variables.
+                        Configured with NOTIFYWIZARD_* environment variables.
     connector           Run the LAN connector (webhooks, Apprise ingest, polling).
-                        Options: --config <path> (or ARR_APPRISE_CONNECTOR_CONFIG)
+                        Options: --config <path> (or NOTIFYWIZARD_CONNECTOR_CONFIG)
     genkey [kid]        Print a new master key spec `kid:base64` (default kid: k1)
-                        for ARR_APPRISE_MASTER_KEYS / *_FILE.
-    gentoken            Print a random 32-byte token (e.g. ARR_APPRISE_SETUP_TOKEN).
+                        for NOTIFYWIZARD_MASTER_KEYS / *_FILE.
+    gentoken            Print a random 32-byte token (e.g. NOTIFYWIZARD_SETUP_TOKEN).
     rekey <store-dir>   Re-encrypt every object under the FIRST key in
-                        ARR_APPRISE_MASTER_KEYS(_FILE). Stop the service first.
-                        Hub store: $ARR_APPRISE_DATA_DIR; connector: <data_dir>/store
+                        NOTIFYWIZARD_MASTER_KEYS(_FILE). Stop the service first.
+                        Hub store: $NOTIFYWIZARD_DATA_DIR; connector: <data_dir>/store
     version             Print the version.
     help                Show this help.
 
@@ -71,10 +71,10 @@ fn dispatch(cmd: &str, args: Vec<String>) -> anyhow::Result<()> {
         }
         "rekey" => {
             let rest = take_env_file(args)?;
-            let [dir] = rest.as_slice() else { bail!("usage: arr-apprise rekey <store-dir>") };
+            let [dir] = rest.as_slice() else { bail!("usage: notifywizard rekey <store-dir>") };
             let dir = std::path::PathBuf::from(dir);
             if !dir.join("store.meta").exists() {
-                bail!("{} is not an Arr Apprise store (no store.meta)", dir.display());
+                bail!("{} is not an NotifyWizard store (no store.meta)", dir.display());
             }
             let keys = objstore::Keyring::from_env().context("loading master keys")?;
             let n = runtime()?.block_on(async move {
@@ -100,7 +100,7 @@ fn dispatch(cmd: &str, args: Vec<String>) -> anyhow::Result<()> {
             Ok(())
         }
         "version" | "--version" | "-V" => {
-            println!("arr-apprise {}", env!("CARGO_PKG_VERSION"));
+            println!("notifywizard {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         "help" | "--help" | "-h" => {

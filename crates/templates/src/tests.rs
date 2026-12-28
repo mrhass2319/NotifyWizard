@@ -225,7 +225,7 @@ fn html_generated_from_markdown_or_text() {
         TemplateSet { subject: "s".into(), text: "line1 {{ event.title }}\nline2".into(), markdown: None, html: None };
     let html = render(&txt, &e, &ctx()).unwrap().html.unwrap();
     assert!(html.contains("line1 T &lt;b&gt;<br>"), "{html}");
-    assert!(html.contains("Sent by Arr Apprise") && html.contains("Acme Media"));
+    assert!(html.contains("Sent by NotifyWizard") && html.contains("Acme Media"));
 }
 
 #[test]

@@ -2,13 +2,13 @@
 # Internal CA is exported to the hub-data volume as internal-ca.pem.
 services:
   hub:
-    image: arr-apprise
+    image: notifywizard
     command: ["hub"]
     environment:
-      ARR_APPRISE_PUBLIC_URL: https://notify.example.com:8443
-      ARR_APPRISE_TLS: internal        # or acme (+ ARR_APPRISE_ACME_ACCEPT_TOS=1) / files / off behind a proxy
-      ARR_APPRISE_BIND: 0.0.0.0:8443
-      ARR_APPRISE_MASTER_KEYS_FILE: /run/secrets/hub_keys
+      NOTIFYWIZARD_PUBLIC_URL: https://notify.example.com:8443
+      NOTIFYWIZARD_TLS: internal        # or acme (+ NOTIFYWIZARD_ACME_ACCEPT_TOS=1) / files / off behind a proxy
+      NOTIFYWIZARD_BIND: 0.0.0.0:8443
+      NOTIFYWIZARD_MASTER_KEYS_FILE: /run/secrets/hub_keys
     secrets: [hub_keys]
     volumes: [hub-data:/data]
     ports: ["8443:8443"]
@@ -16,12 +16,12 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
   connector:   # runs on the LAN next to Sonarr/Radarr/...
-    image: arr-apprise
+    image: notifywizard
     command: ["connector", "--config", "/config/connector.toml"]
     environment:
-      ARR_APPRISE_MASTER_KEYS_FILE: /run/secrets/connector_keys
+      NOTIFYWIZARD_MASTER_KEYS_FILE: /run/secrets/connector_keys
     secrets: [connector_keys]
-    volumes: [connector-data:/var/lib/arr-apprise/connector, ./connector.toml:/config/connector.toml:ro]
+    volumes: [connector-data:/var/lib/notifywizard/connector, ./connector.toml:/config/connector.toml:ro]
     ports: ["8090:8090"]
     read_only: true
     cap_drop: [ALL]

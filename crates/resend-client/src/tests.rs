@@ -14,7 +14,7 @@ fn client(server: &MockServer) -> ResendClient {
 
 fn email() -> SendEmail {
     SendEmail {
-        from: "Arr Apprise <alerts@example.com>".into(),
+        from: "NotifyWizard <alerts@example.com>".into(),
         to: vec!["user@example.org".into()],
         subject: "Imported: Severance S02E03".into(),
         html: Some("<p>hi</p>".into()),
@@ -30,10 +30,10 @@ async fn send_success_with_headers() {
         .and(path("/emails"))
         .and(header("authorization", format!("Bearer {KEY}").as_str()))
         .and(header("idempotency-key", "delivery-123"))
-        .and(header("user-agent", "arr-apprise"))
+        .and(header("user-agent", "notifywizard"))
         .and(header_exists("content-type"))
         .and(body_json(serde_json::json!({
-            "from": "Arr Apprise <alerts@example.com>",
+            "from": "NotifyWizard <alerts@example.com>",
             "to": ["user@example.org"],
             "subject": "Imported: Severance S02E03",
             "html": "<p>hi</p>",

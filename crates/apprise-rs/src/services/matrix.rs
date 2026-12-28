@@ -176,7 +176,7 @@ impl Notifier for Matrix {
                 }
             };
             let txn =
-                format!("arrapprise{}{}", chrono::Utc::now().timestamp_millis(), TXN.fetch_add(1, Ordering::Relaxed));
+                format!("notifywizard{}{}", chrono::Utc::now().timestamp_millis(), TXN.fetch_add(1, Ordering::Relaxed));
             let url = self.api(&["rooms", &room_id, "send", "m.room.message", &txn]);
             let req = HttpRequest::new(Method::PUT, url).json(payload.clone()).bearer(&token);
             outcomes.push(transport.send(req, |v| json_str(v, "event_id")).await);

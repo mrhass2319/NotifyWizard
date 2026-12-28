@@ -43,7 +43,7 @@ fn http_client(ca_pem: Option<&str>) -> anyhow::Result<reqwest::Client> {
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(30))
         .connect_timeout(Duration::from_secs(10))
-        .user_agent(concat!("arr-apprise-connector/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("notifywizard-connector/", env!("CARGO_PKG_VERSION")))
         .build()
         .context("building hub HTTP client")
 }

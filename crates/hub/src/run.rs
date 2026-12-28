@@ -1,4 +1,4 @@
-//! Hub process startup (used by `arr-apprise hub` and `arr-apprise-hub`).
+//! Hub process startup (used by `notifywizard hub` and `notifywizard-hub`).
 
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -53,7 +53,7 @@ pub async fn run() -> anyhow::Result<()> {
             tracing::warn!(setup_token = %generated, "no users exist yet: open {}/setup and use this one-time setup token", state.origin());
             *tok = Some(generated);
         } else {
-            tracing::info!("no users exist yet: open {}/setup with ARR_APPRISE_SETUP_TOKEN", state.origin());
+            tracing::info!("no users exist yet: open {}/setup with NOTIFYWIZARD_SETUP_TOKEN", state.origin());
         }
     }
 
@@ -63,7 +63,7 @@ pub async fn run() -> anyhow::Result<()> {
     let origin = state.origin();
     let app = crate::web::router(state);
     let Some(tls) = tls else {
-        tracing::info!(%bind, "hub listening (plain HTTP: put a TLS proxy in front or set ARR_APPRISE_TLS)");
+        tracing::info!(%bind, "hub listening (plain HTTP: put a TLS proxy in front or set NOTIFYWIZARD_TLS)");
         axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
             .with_graceful_shutdown(shutdown())
             .await?;

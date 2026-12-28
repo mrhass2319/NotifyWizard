@@ -2,7 +2,7 @@
 {% block title %}First-run setup{% endblock %}
 {% block content %}
 <h1>Welcome — first-run setup</h1>
-<p>Create the first administrator and workspace. The setup token is printed in the hub log on first start (or set with <code>ARR_APPRISE_SETUP_TOKEN</code>).</p>
+<p>Create the first administrator and workspace. The setup token is printed in the hub log on first start (or set with <code>NOTIFYWIZARD_SETUP_TOKEN</code>).</p>
 <form method="post" action="/setup" class="stack">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   <label for="setup_token">Setup token</label>

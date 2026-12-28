@@ -178,7 +178,7 @@ pub(crate) fn type_str(t: NotifyType) -> &'static str {
     }
 }
 
-pub(crate) const APP_ID: &str = "Arr Apprise";
+pub(crate) const APP_ID: &str = "NotifyWizard";
 
 /// Aggregate per-target outcomes: any transient → retry; then unknown; then
 /// rejected; otherwise accepted.

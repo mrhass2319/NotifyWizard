@@ -1,22 +1,22 @@
 [Unit]
-Description=Arr Apprise connector (LAN webhooks, Apprise ingest, polling)
-Documentation=file:///usr/share/doc/arr-apprise/LINUX_INSTALL.md
+Description=NotifyWizard connector (LAN webhooks, Apprise ingest, polling)
+Documentation=file:///usr/share/doc/notifywizard/LINUX_INSTALL.md
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=arr-apprise
-Group=arr-apprise
-EnvironmentFile=-/etc/arr-apprise/connector.env
+User=notifywizard
+Group=notifywizard
+EnvironmentFile=-/etc/notifywizard/connector.env
 # Master keys: root-only file on disk, exposed to the service as a private 0400 credential.
-LoadCredential=master_keys:/etc/arr-apprise/connector.keys
-Environment=ARR_APPRISE_MASTER_KEYS_FILE=%d/master_keys
+LoadCredential=master_keys:/etc/notifywizard/connector.keys
+Environment=NOTIFYWIZARD_MASTER_KEYS_FILE=%d/master_keys
 # data_dir is set in connector.toml
-ExecStart=/usr/local/bin/arr-apprise connector --config /etc/arr-apprise/connector.toml
+ExecStart=/usr/local/bin/notifywizard connector --config /etc/notifywizard/connector.toml
 Restart=on-failure
 RestartSec=5
-StateDirectory=arr-apprise arr-apprise/connector
+StateDirectory=notifywizard notifywizard/connector
 StateDirectoryMode=0700
 UMask=0077
 

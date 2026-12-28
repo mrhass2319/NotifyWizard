@@ -125,19 +125,19 @@ mod tests {
     #[test]
     fn cookie_attributes() {
         let c = CookieCfg { secure: true };
-        let s = c.build("aa_session", "tok", None, SameSite::Strict);
-        assert_eq!(s, "__Host-aa_session=tok; Path=/; HttpOnly; SameSite=Strict; Secure");
-        let d = CookieCfg { secure: false }.build("aa_session", "tok", Some(10), SameSite::Lax);
-        assert_eq!(d, "aa_session=tok; Path=/; HttpOnly; SameSite=Lax; Max-Age=10");
+        let s = c.build("nw_session", "tok", None, SameSite::Strict);
+        assert_eq!(s, "__Host-nw_session=tok; Path=/; HttpOnly; SameSite=Strict; Secure");
+        let d = CookieCfg { secure: false }.build("nw_session", "tok", Some(10), SameSite::Lax);
+        assert_eq!(d, "nw_session=tok; Path=/; HttpOnly; SameSite=Lax; Max-Age=10");
     }
 
     #[test]
     fn cookie_read() {
         let c = CookieCfg { secure: true };
         let mut h = HeaderMap::new();
-        h.insert(header::COOKIE, HeaderValue::from_static("a=1; __Host-aa_session=xyz; aa_session=bad"));
-        assert_eq!(c.read(&h, "aa_session").as_deref(), Some("xyz"));
-        assert_eq!(CookieCfg { secure: false }.read(&h, "aa_session").as_deref(), Some("bad"));
+        h.insert(header::COOKIE, HeaderValue::from_static("a=1; __Host-nw_session=xyz; nw_session=bad"));
+        assert_eq!(c.read(&h, "nw_session").as_deref(), Some("xyz"));
+        assert_eq!(CookieCfg { secure: false }.read(&h, "nw_session").as_deref(), Some("bad"));
     }
 
     #[test]

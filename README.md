@@ -1,107 +1,157 @@
-# Arr Apprise
+<div align="center">
 
-A Rust-only, security-first notification hub for the *Arr stack. Signals from your apps (webhooks, read-only API polling, and Apprise-compatible pushes) are normalized, matched against rules, rendered with app-specific templates, and delivered through a built-in Rust Apprise engine or the Resend email API.
+# 🧙 NotifyWizard
 
+**Security-first notification hub for the \*Arr stack, written entirely in Rust.**
+
+Turn Sonarr, Radarr, Lidarr, Prowlarr, Seerr and friends into rich, templated notifications on 200+ services and email, from one static binary.
+
+[![CI](https://github.com/mrhass2319/NotifyWizard/actions/workflows/ci.yml/badge.svg)](https://github.com/mrhass2319/NotifyWizard/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/mrhass2319/NotifyWizard/actions/workflows/codeql.yml/badge.svg)](https://github.com/mrhass2319/NotifyWizard/actions/workflows/codeql.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/mrhass2319/NotifyWizard/badge)](https://scorecard.dev/viewer/?uri=github.com/mrhass2319/NotifyWizard)
+[![Release](https://img.shields.io/github/v/release/mrhass2319/NotifyWizard?sort=semver)](https://github.com/mrhass2319/NotifyWizard/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Rust](https://img.shields.io/badge/rust-1.85%2B-orange?logo=rust)
+![unsafe forbidden](https://img.shields.io/badge/unsafe-forbidden-success)
+
+[**Quick start**](#-quick-start) · [**Documentation**](https://github.com/mrhass2319/NotifyWizard/wiki) · [**Releases**](https://github.com/mrhass2319/NotifyWizard/releases) · [**Security**](SECURITY.md) · [**Contributing**](CONTRIBUTING.md)
+
+</div>
+
+---
+
+## ✨ Highlights
+
+| | |
+|---|---|
+| 🔌 **14 apps out of the box** | Sonarr, Radarr, Lidarr, Prowlarr, Whisparr (v2 / Eros), Seerr/Overseerr/Jellyseerr, Ombi, Unpackerr, Audiobookshelf, Bazarr, Shelfmark, Recyclarr, BookOrbit. Supports webhooks, Apprise-style pushes and read-only API polling. |
+| 📣 **214 notification services** | `apprise-rs` is a native Rust port of every network-capable [Apprise](https://github.com/caronc/apprise) plugin: Discord, Telegram, Slack, Teams, Matrix, ntfy, Gotify, Pushover, email, SMS gateways, MQTT and more. |
+| ✉️ **Resend email** | HTML and text email with idempotency keys and signed delivery, bounce and complaint webhooks. |
+| 🎨 **App-specific templates** | Built-in HTML/CSS and text templates for every app and event type, a live sandboxed preview, and per-workspace overrides. |
+| 🖥️ **Modern, JavaScript-free web UI** | One page to connect apps, plus destinations, rules, deliveries (with retry and replay), audit log, members and SSO. |
+| 🔐 **Encrypted object store database** | Every record is encrypted with AES-256-GCM under rotatable master keys. App API keys are sealed to the connector, so the hub never sees them. |
+| 🔒 **Built-in hardened HTTPS** | rustls with aws-lc-rs: TLS 1.3 only, post-quantum `X25519MLKEM768`, HTTP/2 and HSTS. Certificates come from an internal name-constrained CA, Let's Encrypt (ACME) or your own files. |
+| 📦 **One static executable** | `notifywizard` for Linux x86_64 and aarch64 (musl), with no runtime dependencies. Ships with a hardened systemd installer and signed build provenance. |
+
+## 🏗️ Architecture
+
+```mermaid
+flowchart LR
+  subgraph LAN["Your LAN"]
+    S["Sonarr / Radarr / Lidarr / …"] -- webhook --> C
+    A["Audiobookshelf / Bazarr / …"] -- Apprise push --> C
+    C -- "read-only GET polling" --> S
+    C["notifywizard connector<br/>encrypted local store"]
+  end
+  C -- "outbound HTTPS only<br/>(CA-pinned)" --> H
+  subgraph HUB["notifywizard hub"]
+    H["Ingest API"] --> R["Rules engine"] --> T["Templates"] --> O["Outbox + retries"]
+    O --> AP["apprise-rs<br/>214 services"]
+    O --> RS["Resend email"]
+    UI["Web UI (no JS)<br/>built-in TLS 1.3"]
+    DB[("Encrypted<br/>object store")]
+  end
+  AP --> N["Discord · Telegram · ntfy · Slack · …"]
+  RS --> E["Email inboxes"]
 ```
- LAN                                         Internet-facing
-┌──────────────────────────────┐  HTTPS    ┌──────────────────────────────────────┐
-│ Sonarr/Radarr/... ──webhook──┤ outbound  │ arr-apprise hub                      │
-│ Audiobookshelf ──Apprise────▶│ connector ├─▶ events → rules → templates →       │
-│ (polled read-only) ◀──GET────┤  only     │   outbox → apprise-rs / Resend       │
-└──────────────────────────────┘           │ web UI (no JS) · encrypted objstore  │
-                                           └──────────────────────────────────────┘
+
+The **connector** sits next to your apps and only ever makes outbound connections. The **hub** can run on the same machine or anywhere else. Both roles are provided by the same `notifywizard` binary.
+
+## 🚀 Quick start
+
+```bash
+# 1. Download the release for your architecture and verify it
+VER=0.1.0; ARCH=$(uname -m)
+curl -LO https://github.com/mrhass2319/NotifyWizard/releases/download/v$VER/notifywizard-$VER-linux-$ARCH.tar.gz
+curl -LO https://github.com/mrhass2319/NotifyWizard/releases/download/v$VER/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+gh attestation verify notifywizard-$VER-linux-$ARCH.tar.gz --repo mrhass2319/NotifyWizard   # optional, proves provenance
+
+# 2. Install (creates the user, keys, config and hardened systemd units)
+tar xzf notifywizard-$VER-linux-$ARCH.tar.gz && cd notifywizard-$VER-linux-$ARCH
+sudo ./install.sh
+
+# 3. Start and open the UI
+sudo systemctl enable --now notifywizard-hub
+#    -> https://<server-ip>:8443/setup  (setup token: sudo grep SETUP_TOKEN /etc/notifywizard/hub.env)
 ```
 
-## Install (Linux, single executable)
+Then go to **Connections → Add connector**, paste the snippet into `/etc/notifywizard/connector.toml`, and run `sudo systemctl enable --now notifywizard-connector`.
 
-Everything ships as one static binary, `arr-apprise`, built for x86_64 and aarch64 with no runtime dependencies. Subcommands: `hub`, `connector`, `genkey`, `gentoken`, `rekey`, `version`. Follow **[docs/LINUX_INSTALL.md](docs/LINUX_INSTALL.md)**: unpack the release tarball, run `sudo ./install.sh`, then open `/setup`.
+📖 The full walkthrough is in the [Linux installation guide](docs/LINUX_INSTALL.md) and the [Getting Started](https://github.com/mrhass2319/NotifyWizard/wiki/Getting-Started) wiki page. For Docker, see [docker/compose.example.yml](docker/compose.example.yml).
 
-Build the release artifacts yourself (requires [zig](https://ziglang.org) and `cargo install cargo-zigbuild`):
+## 🧰 Command line
 
-```sh
-scripts/build_linux_release.sh        # -> dist/arr-apprise-<ver>-linux-{x86_64,aarch64}.tar.gz + SHA256SUMS
+```text
+notifywizard hub                       web UI + delivery engine
+notifywizard connector --config FILE   LAN agent that receives webhooks / polls apps
+notifywizard genkey [kid]              new master key (kid:base64)
+notifywizard gentoken                  random token (setup token, …)
+notifywizard rekey <store-dir>         re-encrypt a store under the primary key
+notifywizard version | help
 ```
 
-## Crates
+## 🛡️ Security at a glance
+
+- **Memory-safe Rust only.** `unsafe_code = forbid` across the workspace, and rustls everywhere (no OpenSSL).
+- **Transport:** TLS 1.3 only, with post-quantum hybrid key exchange, HSTS, no 0-RTT, and handshake/header timeouts and connection caps. Connectors pin the hub's CA.
+- **Identity:** invite-only accounts, argon2id passwords with mandatory TOTP, or OIDC (PKCE + nonce). `__Host-` cookies, CSRF token plus Origin checks, and rate-limited logins.
+- **Data at rest:** an encrypted object store with per-object DEKs and key rotation (`rekey`). Tokens are stored only as hashes, and app credentials are sealed to the connector's X25519 key.
+- **Egress:** SSRF protection blocks private and metadata addresses unless you explicitly approve them per workspace.
+- **Web:** a strict CSP and no JavaScript. Template previews are rendered in a sandboxed iframe.
+- **Host:** systemd sandboxing (`systemd-analyze security` exposure **1.4 OK**), master keys delivered as systemd credentials, and a dedicated system user.
+- **Supply chain:** `cargo deny` (RustSec, licenses, sources), CodeQL, Dependabot, OpenSSF Scorecard, SHA-256 checksums and [build provenance attestations](https://docs.github.com/actions/security-guides/using-artifact-attestations-to-establish-provenance-for-builds) on every release.
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md). Please do not open public issues for security problems.
+
+## 📚 Documentation
+
+| Topic | Where |
+|---|---|
+| Install, configure, HTTPS, operations | [docs/LINUX_INSTALL.md](docs/LINUX_INSTALL.md) |
+| Full documentation | [GitHub Wiki](https://github.com/mrhass2319/NotifyWizard/wiki) |
+| Hub configuration reference | [crates/hub/README.md](crates/hub/README.md) |
+| Connector configuration reference | [crates/connector/README.md](crates/connector/README.md) |
+| Notification services | [crates/apprise-rs/README.md](crates/apprise-rs/README.md) |
+| Templates | [crates/templates/README.md](crates/templates/README.md) |
+| Storage format and key rotation | [crates/objstore/README.md](crates/objstore/README.md) |
+| Release history | [CHANGELOG.md](CHANGELOG.md) |
+
+## 🧑‍💻 Development
+
+```bash
+cargo build --workspace
+cargo test --workspace                          # 360+ unit/integration tests
+cargo clippy --workspace --all-targets -- -D warnings
+cargo deny check
+python3 scripts/e2e_smoke.py [--tls]            # hub + connector + webhook end-to-end
+scripts/build_linux_release.sh                  # static musl release (needs zig + cargo-zigbuild)
+```
 
 | Crate | Purpose |
 |---|---|
-| [`arr-apprise`](crates/arr-apprise) | The single executable: subcommand dispatcher for hub, connector and key tools. |
-| [`hub`](crates/hub) | Multi-user web UI and API, routing, durable outbox, Resend webhooks. See its README for env vars and the security model. |
-| [`connector`](crates/connector) | LAN agent: receives webhooks, `/notify/<key>` Apprise ingest, polls apps, forwards events outbound to the hub. |
-| [`adapters`](crates/adapters) | Per-app webhook parsing, polling and capabilities. |
-| [`apprise-rs`](crates/apprise-rs) | Rust re-implementation of Apprise URL schemes, with an SSRF-safe transport. |
-| [`resend-client`](crates/resend-client) | Resend send (idempotent) + Svix webhook verification. |
-| [`templates`](crates/templates) | Sandboxed templates (subject/text/markdown/HTML) and built-in sets per app and event. HTML is sanitized and contains no scripts. |
-| [`objstore`](crates/objstore) | Encrypted object store used as the database: AES-256-GCM per object, HMAC-hashed names, CAS versions, key rotation. |
-| [`shared-types`](crates/shared-types) | Wire and domain contracts (apps, 39 event kinds, connector protocol). |
+| `notifywizard` | The single executable (subcommand dispatcher) |
+| `hub` | Web UI, auth, rules, delivery outbox, connector API |
+| `connector` | LAN agent: webhooks, Apprise ingest, polling, outbox |
+| `apprise-rs` | Rust Apprise engine (214 services) |
+| `resend-client` | Resend email API and webhook verification |
+| `templates` | Sandboxed MiniJinja templates and built-in app templates |
+| `adapters` | Per-app webhook parsers and read-only pollers |
+| `objstore` | Encrypted object store (the database) |
+| `tls-server` | Built-in HTTPS server and certificate management |
+| `shared-types` | Cross-crate contracts and protocol types |
 
-## Supported applications
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and coding standards.
 
-| App | Webhook | Poll | Apprise ingest | Notes |
-|---|---|---|---|---|
-| Sonarr v4 (API v3) | ✓ | ✓ | | |
-| Radarr v5+ (API v3) | ✓ | ✓ | | |
-| Lidarr (API v1) | ✓ | ✓ | | |
-| Prowlarr (API v1) | ✓ | ✓ | | no custom webhook headers upstream |
-| Whisparr v2 / Eros | ✓ | ✓ | | sensitive by default; Eros is branch-only, unverified |
-| Seerr / Overseerr / Jellyseerr | ✓ | ✓ | | Phase 2 |
-| Ombi | ✓ | ✓ | | Phase 2 |
-| Bazarr | | ✓ | ✓ | Phase 2 |
-| Unpackerr | ✓ | ✓ | | Phase 2 |
-| Recyclarr | | ✓ | ✓ | Phase 2 |
-| Audiobookshelf | | ✓ | ✓ | Phase 2 (set "Apprise API URL") |
-| Shelfmark | | ✓ | ✓ | Phase 2 |
-| BookOrbit | | ✓ | | Phase 2, read-only GET polling |
-| Readarr | — | — | — | not supported: archived upstream |
+## ⚠️ Known limitations
 
-The **Connections** page in the hub shows each app's exact capabilities and setup steps.
+- App support has been checked against upstream source code and API specifications, not against every live app version. Whisparr Eros, Unpackerr `/api/history`, and the BookOrbit/Shelfmark payload shapes are assumptions.
+- `apprise-rs` does not port the desktop, OS, printer or USB plugins, and it doesn't support attachments. Tier-2 services are contract-tested against mocks.
+- ACME (Let's Encrypt) issuance is implemented but has not been exercised against a live CA in CI.
+- Storage is the local filesystem only, so run one hub instance per data directory.
 
-## Delivery
+## 📄 License
 
-- **apprise-rs (200+ services):** a Rust port of every network-capable upstream Apprise plugin.
-  - Chat and workspace apps, social networks, mobile push, incident and ops tools, about 50 SMS gateways, transactional email and cloud APIs (SES/SNS/Graph/FCM/Web Push).
-  - Non-HTTP protocols: MQTT, IRC, XMPP, AMQP, SMPP, remote syslog, Growl and APRS.
-  - The core set (email, Discord, Slack, Teams, Telegram, Matrix, ntfy, Gotify, Pushover and more) has the deepest contract tests.
-  - The full searchable catalog is on the Destinations page; see [crates/apprise-rs/README.md](crates/apprise-rs/README.md).
-- **Resend:** HTML and text email sent with `Idempotency-Key` = delivery id. Delivery, bounce and complaint statuses arrive through signed webhooks at `/webhooks/resend/<workspace>`.
-- **Retries:** exponential backoff (30 s·2ⁿ, capped at 1 h, 8 attempts, then `dead`). If an Apprise result is ambiguous, the delivery is marked `unknown` and must be replayed by an operator, which avoids duplicate sends.
+[MIT](LICENSE). `apprise-rs` ports behaviour from [Apprise](https://github.com/caronc/apprise) (BSD-2-Clause); see [NOTICE](NOTICE).
 
-## Quick start (development)
-
-```sh
-cargo build --release -p arr-apprise
-export ARR_APPRISE_MASTER_KEYS="$(./target/release/arr-apprise genkey k1)"
-ARR_APPRISE_PUBLIC_URL=http://127.0.0.1:8080 ARR_APPRISE_INSECURE_COOKIES=1 \
-  ./target/release/arr-apprise hub          # prints a one-time setup token
-# open http://127.0.0.1:8080/setup, then Connections → Add connector
-./target/release/arr-apprise connector --config connector.toml   # separate master key in production
-```
-
-Production: enable the built-in HTTPS server (`ARR_APPRISE_TLS=internal|acme|files`, see [docs/LINUX_INSTALL.md §5](docs/LINUX_INSTALL.md#5-https-the-built-in-server)) or run with `ARR_APPRISE_TLS=off` behind a TLS reverse proxy. Container builds are in [docker/](docker); see [docker/compose.example.yml](docker/compose.example.yml). Back up the data directory **and** its master keys. Without the keys the data cannot be read.
-
-An end-to-end smoke test (hub + connector + Sonarr webhook + local sink) lives in [scripts/e2e_smoke.py](scripts/e2e_smoke.py).
-
-## Security summary
-
-- Written entirely in Rust with `unsafe_code = forbid` and rustls only. CI runs clippy `-D warnings` and `cargo deny` (RustSec advisories, licenses, sources).
-- Built-in HTTPS server (rustls + aws-lc-rs): TLS 1.3 only, post-quantum hybrid key exchange (X25519MLKEM768) preferred, HTTP/2, HSTS, no 0-RTT, handshake/header timeouts and connection caps. Certificates come from a name-constrained internal CA, Let's Encrypt (ACME TLS-ALPN-01) or your own files; private keys live only in the encrypted store. Connectors can pin the hub's CA (`hub_ca`) and serve their webhook listener over TLS too.
-- Invite-only access: argon2id + TOTP or OIDC (PKCE + nonce). Sessions use `__Host-` cookies. CSRF is checked with a token plus Origin. Logins are rate-limited.
-- Strict CSP with no JavaScript. Previews of user templates run in a sandboxed iframe.
-- Encryption at rest:
-  - Every object is encrypted.
-  - Upstream API keys are sealed to the connector's X25519 key; the hub cannot read them.
-  - Tokens are stored only as hashes.
-- The connector only makes outbound connections. Polling uses GET only and pins requests to the source's origin, and API keys go in headers, never in query strings.
-- SSRF-safe egress: private and metadata addresses are blocked unless explicitly allowed per workspace.
-
-## Known gaps
-
-- App support has been checked against upstream source code and API specs, not against live app instances.
-- Whisparr Eros, Unpackerr `/api/history`, and the BookOrbit/Shelfmark request response shapes are assumed.
-- `apprise-rs` ports every network-capable Apprise plugin. It doesn't port the desktop, OS, printer or USB plugins, and it doesn't support attachments. Tier-2 services are contract-tested against mocks only, not live accounts.
-- Storage is the local filesystem only: one hub instance per data directory.
-
-## License
-
-MIT (see [LICENSE](LICENSE)). `apprise-rs` ports behaviour from Apprise (BSD-2-Clause). See [NOTICE](NOTICE).
+<div align="center"><sub>Built with 🦀 Rust · Not affiliated with the Servarr, Apprise or Resend projects.</sub></div>

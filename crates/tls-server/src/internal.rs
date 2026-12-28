@@ -110,8 +110,8 @@ pub(crate) fn generate_ca(names: &[String]) -> anyhow::Result<Stored> {
     let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)?;
     let mut p = CertificateParams::default();
     let mut dn = DistinguishedName::new();
-    dn.push(DnType::CommonName, format!("Arr Apprise Local CA {}", short_id()));
-    dn.push(DnType::OrganizationName, "Arr Apprise");
+    dn.push(DnType::CommonName, format!("NotifyWizard Local CA {}", short_id()));
+    dn.push(DnType::OrganizationName, "NotifyWizard");
     p.distinguished_name = dn;
     p.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
     p.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign, KeyUsagePurpose::DigitalSignature];

@@ -53,7 +53,7 @@ pub struct EmailStatus {
 }
 
 const DEFAULT_BASE_URL: &str = "https://api.resend.com";
-const USER_AGENT: &str = "arr-apprise";
+const USER_AGENT: &str = "notifywizard";
 const TIMEOUT: Duration = Duration::from_secs(15);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_RECIPIENTS: usize = 50;

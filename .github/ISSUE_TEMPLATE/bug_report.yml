@@ -1,0 +1,58 @@
+name: 🐛 Bug report
+description: Something is not working as documented
+labels: [bug, triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report! **Security issues must be reported privately** (see SECURITY.md).
+        Please remove secrets, tokens and personal data from anything you paste.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `notifywizard version`
+      placeholder: notifywizard 0.1.0
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options: [Hub / web UI, Connector, Notification service (apprise-rs), Resend email, Templates, HTTPS / TLS, Installer / systemd, Docker, Other]
+    validations:
+      required: true
+  - type: dropdown
+    id: deploy
+    attributes:
+      label: Deployment
+      options: [install.sh + systemd, Docker / compose, Manual binary, Built from source]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. …
+        2. …
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: e.g. `journalctl -u notifywizard-hub --since "10 min ago"`
+      render: text
+  - type: input
+    id: env
+    attributes:
+      label: OS / architecture
+      placeholder: Ubuntu 24.04, x86_64

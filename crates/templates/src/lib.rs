@@ -340,7 +340,7 @@ fn event_context(event: &NormalizedEvent, ctx: &RenderContext) -> Value {
     } else {
         (event.title.clone(), event.summary.clone(), event.fields.clone())
     };
-    let brand = if ctx.brand.trim().is_empty() { "Arr Apprise" } else { ctx.brand.as_str() };
+    let brand = if ctx.brand.trim().is_empty() { "NotifyWizard" } else { ctx.brand.as_str() };
     Value::from_serialize(serde_json::json!({
         "event": {
             "kind": event.kind.slug(),
@@ -398,7 +398,7 @@ const FONT: &str = "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Robo
 
 fn layout(subject: &str, brand: &str, event: &NormalizedEvent, body: &str) -> String {
     let color = severity_color(event.severity.slug());
-    let brand = escape_html(if brand.trim().is_empty() { "Arr Apprise" } else { brand });
+    let brand = escape_html(if brand.trim().is_empty() { "NotifyWizard" } else { brand });
     let subject = escape_html(subject);
     let app = escape_html(event.app.display_name());
     let sev = escape_html(event.severity.slug());
@@ -413,7 +413,7 @@ fn layout(subject: &str, brand: &str, event: &NormalizedEvent, body: &str) -> St
 <strong style=\"color:#111827;font-size:15px;\">{brand}</strong> &middot; {app} &middot; \
 <span style=\"color:{color};font-weight:bold;text-transform:uppercase;\">{sev}</span></td></tr>\n\
 <tr><td style=\"padding:24px;{FONT}font-size:15px;line-height:1.5;color:#111827;\">\n{body}\n</td></tr>\n\
-<tr><td style=\"padding:16px 24px;{FONT}font-size:12px;color:#9ca3af;border-top:1px solid #e5e7eb;\">Sent by Arr Apprise</td></tr>\n\
+<tr><td style=\"padding:16px 24px;{FONT}font-size:12px;color:#9ca3af;border-top:1px solid #e5e7eb;\">Sent by NotifyWizard</td></tr>\n\
 </table>\n</td></tr></table>\n</body></html>\n"
     )
 }

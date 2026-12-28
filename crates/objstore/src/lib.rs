@@ -96,12 +96,12 @@ const LOCK_SHARDS: usize = 64;
 const OBJ_EXT: &str = ".obj";
 const TMP_PREFIX: &str = ".tmp-";
 
-const LABEL_WRAP: &str = "arr-apprise/objstore/dek-wrap/v1";
-const LABEL_META: &str = "arr-apprise/objstore/meta-wrap/v1";
-const LABEL_NAMES: &str = "arr-apprise/names/v1";
+const LABEL_WRAP: &str = "notifywizard/objstore/dek-wrap/v1";
+const LABEL_META: &str = "notifywizard/objstore/meta-wrap/v1";
+const LABEL_NAMES: &str = "notifywizard/names/v1";
 
-const ENV_KEYS: &str = "ARR_APPRISE_MASTER_KEYS";
-const ENV_KEYS_FILE: &str = "ARR_APPRISE_MASTER_KEYS_FILE";
+const ENV_KEYS: &str = "NOTIFYWIZARD_MASTER_KEYS";
+const ENV_KEYS_FILE: &str = "NOTIFYWIZARD_MASTER_KEYS_FILE";
 
 struct MasterKey {
     kid: String,
@@ -196,8 +196,8 @@ impl Keyring {
         Ok(Self { keys })
     }
 
-    /// Load from env var `ARR_APPRISE_MASTER_KEYS`, or from the file named by
-    /// `ARR_APPRISE_MASTER_KEYS_FILE` (file must not be group/world readable on unix).
+    /// Load from env var `NOTIFYWIZARD_MASTER_KEYS`, or from the file named by
+    /// `NOTIFYWIZARD_MASTER_KEYS_FILE` (file must not be group/world readable on unix).
     pub fn from_env() -> Result<Self> {
         if let Ok(spec) = std::env::var(ENV_KEYS) {
             let spec = Zeroizing::new(spec);

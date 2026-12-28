@@ -1,0 +1,8 @@
+# Default owners for everything in the repository
+*                         @mrhass2319
+# Security-sensitive areas
+/crates/objstore/         @mrhass2319
+/crates/tls-server/       @mrhass2319
+/crates/hub/src/auth.rs   @mrhass2319
+/.github/                 @mrhass2319
+/packaging/               @mrhass2319

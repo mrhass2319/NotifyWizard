@@ -168,7 +168,7 @@ fn kind_fields(app: AppKind, kind: EventKind) -> Fields {
     use EventKind::*;
     let slug = app.slug();
     match kind {
-        Test => vec![("message", json!("This is a test notification from Arr Apprise."))],
+        Test => vec![("message", json!("This is a test notification from NotifyWizard."))],
         HealthIssue | HealthRestored => vec![
             ("message", json!("Indexers unavailable due to failures for more than 6 hours: NZBgeek")),
             ("health_type", json!("IndexerLongTermStatusCheck")),

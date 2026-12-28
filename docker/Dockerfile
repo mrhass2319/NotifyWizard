@@ -1,16 +1,16 @@
 # Single image for both roles:
-#   docker build -f docker/Dockerfile -t arr-apprise .
-#   docker run ... arr-apprise hub
-#   docker run ... arr-apprise connector --config /config/connector.toml
+#   docker build -f docker/Dockerfile -t notifywizard .
+#   docker run ... notifywizard hub
+#   docker run ... notifywizard connector --config /config/connector.toml
 FROM rust:1-bookworm AS build
 WORKDIR /src
 COPY . .
-RUN cargo build --release --locked -p arr-apprise && cp target/release/arr-apprise /arr-apprise
+RUN cargo build --release --locked -p notifywizard && cp target/release/notifywizard /notifywizard
 
 FROM gcr.io/distroless/cc-debian12:nonroot
-COPY --from=build /arr-apprise /usr/local/bin/arr-apprise
+COPY --from=build /notifywizard /usr/local/bin/notifywizard
 USER nonroot:nonroot
-ENV ARR_APPRISE_DATA_DIR=/data
+ENV NOTIFYWIZARD_DATA_DIR=/data
 VOLUME ["/data"]
-ENTRYPOINT ["/usr/local/bin/arr-apprise"]
+ENTRYPOINT ["/usr/local/bin/notifywizard"]
 CMD ["hub"]

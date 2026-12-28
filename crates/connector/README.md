@@ -1,16 +1,16 @@
-# arr-apprise-connector
+# notifywizard-connector
 
-A LAN-side agent. It receives webhooks and Apprise notifications from your local apps, polls their APIs read-only, and forwards normalized events to the Arr Apprise hub. It only connects **outbound** to the hub. Nothing on the hub side needs to reach your network.
+A LAN-side agent. It receives webhooks and Apprise notifications from your local apps, polls their APIs read-only, and forwards normalized events to the NotifyWizard hub. It only connects **outbound** to the hub. Nothing on the hub side needs to reach your network.
 
 ## Configuration
 
-Pass the config path with `--config <path>` or the `ARR_APPRISE_CONNECTOR_CONFIG` environment variable.
+Pass the config path with `--config <path>` or the `NOTIFYWIZARD_CONNECTOR_CONFIG` environment variable.
 
 ```toml
 # Hub URL. Must use https (plain http is accepted only for localhost/loopback during development).
 hub_url = "https://notify.example.org"
 # Where the encrypted local store lives (identity, poll state, outbox).
-data_dir = "/var/lib/arr-apprise/connector"
+data_dir = "/var/lib/notifywizard/connector"
 # Address local apps send webhooks to. Defaults to 127.0.0.1:8090.
 listen = "0.0.0.0:8090"
 # One-time token from the hub UI. You can remove it after the first successful start.
@@ -30,7 +30,7 @@ TLS options:
 
 The .NET *Arr apps validate certificates: import `listener-ca.pem` where the app runs, or set *Certificate Validation* to *Disabled for Local Addresses*.
 
-The local store is encrypted with master keys provided in `ARR_APPRISE_MASTER_KEYS` (`kid:base64key[,…]`) or in a file named by `ARR_APPRISE_MASTER_KEYS_FILE` (that file must be chmod 600). Set `RUST_LOG` to change verbosity and `ARR_APPRISE_LOG_FORMAT=json` for JSON logs. Logs never contain secrets or webhook bodies.
+The local store is encrypted with master keys provided in `NOTIFYWIZARD_MASTER_KEYS` (`kid:base64key[,…]`) or in a file named by `NOTIFYWIZARD_MASTER_KEYS_FILE` (that file must be chmod 600). Set `RUST_LOG` to change verbosity and `NOTIFYWIZARD_LOG_FORMAT=json` for JSON logs. Logs never contain secrets or webhook bodies.
 
 Sources (URLs, API keys, webhook credentials) are managed in the hub. The connector fetches them every 30 s. Secrets are sealed to this connector's X25519 key and are held only in memory.
 

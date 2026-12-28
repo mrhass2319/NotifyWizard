@@ -45,7 +45,7 @@ pub async fn setup_submit(State(state): State<AppState>, f: PublicForm) -> AppRe
         )
     };
     if expected.is_empty() || !util::ct_eq(&expected, &provided) {
-        return rerender("The setup token is not valid. It is printed in the hub log on first start (or set via ARR_APPRISE_SETUP_TOKEN).");
+        return rerender("The setup token is not valid. It is printed in the hub log on first start (or set via NOTIFYWIZARD_SETUP_TOKEN).");
     }
     let Some(email) = util::normalize_email(&form.text_or("email")) else {
         return rerender("Enter a valid email address.");

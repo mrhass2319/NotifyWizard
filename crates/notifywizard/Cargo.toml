@@ -1,16 +1,16 @@
 [package]
 publish = false
-name = "arr-apprise"
+name = "notifywizard"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
-description = "Single executable for Arr Apprise: hub, connector and key tools"
+description = "Single executable for NotifyWizard: hub, connector and key tools"
 
 [lints]
 workspace = true
 
 [[bin]]
-name = "arr-apprise"
+name = "notifywizard"
 path = "src/main.rs"
 
 [dependencies]

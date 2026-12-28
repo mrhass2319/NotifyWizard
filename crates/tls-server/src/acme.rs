@@ -98,7 +98,7 @@ fn http_client() -> anyhow::Result<Box<dyn instant_acme::HttpClient>> {
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(30))
         .connect_timeout(Duration::from_secs(10))
-        .user_agent(concat!("arr-apprise/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("notifywizard/", env!("CARGO_PKG_VERSION")))
         .build()?;
     Ok(Box::new(ReqwestHttp(c)))
 }

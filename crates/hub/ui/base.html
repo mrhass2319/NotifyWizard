@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>{% block title %}{% endblock %} · {{ ws.name }} · Arr Apprise</title>
+<title>{% block title %}{% endblock %} · {{ ws.name }} · NotifyWizard</title>
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
@@ -13,7 +13,7 @@
   <header class="sidebar">
     <div class="brand">
       <span class="logo" aria-hidden="true">◆</span>
-      <span class="brand-name">Arr Apprise</span>
+      <span class="brand-name">NotifyWizard</span>
     </div>
     {% if workspaces|length > 1 %}
     <form method="post" action="/workspace/switch" class="ws-switch">

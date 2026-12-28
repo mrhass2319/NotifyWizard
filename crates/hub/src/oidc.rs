@@ -12,7 +12,7 @@ use openidconnect::{
 
 use crate::config::{Config, OidcConfig};
 
-pub const OIDC_COOKIE: &str = "aa_oidc";
+pub const OIDC_COOKIE: &str = "nw_oidc";
 pub const CALLBACK_PATH: &str = "/auth/oidc/callback";
 
 pub struct Oidc {

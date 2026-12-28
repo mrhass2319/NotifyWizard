@@ -10,13 +10,15 @@ members = [
     "crates/tls-server",
     "crates/connector",
     "crates/hub",
-    "crates/arr-apprise",
+    "crates/notifywizard",
 ]
 
 [workspace.package]
 edition = "2021"
 version = "0.1.0"
 license = "MIT"
+repository = "https://github.com/mrhass2319/NotifyWizard"
+homepage = "https://github.com/mrhass2319/NotifyWizard"
 rust-version = "1.85"
 
 [workspace.lints.rust]

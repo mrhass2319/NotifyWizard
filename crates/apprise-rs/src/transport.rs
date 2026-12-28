@@ -101,7 +101,7 @@ impl Transport {
             .redirect(reqwest::redirect::Policy::none())
             .timeout(policy.timeout)
             .connect_timeout(policy.timeout.min(Duration::from_secs(10)))
-            .user_agent(concat!("arr-apprise/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("notifywizard/", env!("CARGO_PKG_VERSION")))
             .no_proxy()
             .dns_resolver(Arc::new(PolicyResolver { allow_private: policy.allow_private, pins: pins.clone() }))
             .build()

@@ -1,25 +1,25 @@
 [Unit]
-Description=Arr Apprise hub (web UI + connector API)
-Documentation=file:///usr/share/doc/arr-apprise/LINUX_INSTALL.md
+Description=NotifyWizard hub (web UI + connector API)
+Documentation=file:///usr/share/doc/notifywizard/LINUX_INSTALL.md
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=arr-apprise
-Group=arr-apprise
-EnvironmentFile=/etc/arr-apprise/hub.env
+User=notifywizard
+Group=notifywizard
+EnvironmentFile=/etc/notifywizard/hub.env
 # Master keys: root-only file on disk, exposed to the service as a private 0400 credential.
-LoadCredential=master_keys:/etc/arr-apprise/hub.keys
-Environment=ARR_APPRISE_MASTER_KEYS_FILE=%d/master_keys
-# ARR_APPRISE_TLS=files: expose the private key the same way and point
-# ARR_APPRISE_TLS_KEY_FILE at /run/credentials/arr-apprise-hub.service/tls_key
-#LoadCredential=tls_key:/etc/arr-apprise/tls/privkey.pem
-Environment=ARR_APPRISE_DATA_DIR=/var/lib/arr-apprise/hub
-ExecStart=/usr/local/bin/arr-apprise hub
+LoadCredential=master_keys:/etc/notifywizard/hub.keys
+Environment=NOTIFYWIZARD_MASTER_KEYS_FILE=%d/master_keys
+# NOTIFYWIZARD_TLS=files: expose the private key the same way and point
+# NOTIFYWIZARD_TLS_KEY_FILE at /run/credentials/notifywizard-hub.service/tls_key
+#LoadCredential=tls_key:/etc/notifywizard/tls/privkey.pem
+Environment=NOTIFYWIZARD_DATA_DIR=/var/lib/notifywizard/hub
+ExecStart=/usr/local/bin/notifywizard hub
 Restart=on-failure
 RestartSec=5
-StateDirectory=arr-apprise arr-apprise/hub
+StateDirectory=notifywizard notifywizard/hub
 StateDirectoryMode=0700
 UMask=0077
 
@@ -43,7 +43,7 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 RemoveIPC=yes
-# No capabilities. To listen on 443 (e.g. ACME), add a drop-in (systemctl edit arr-apprise-hub):
+# No capabilities. To listen on 443 (e.g. ACME), add a drop-in (systemctl edit notifywizard-hub):
 #   [Service]
 #   CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 #   AmbientCapabilities=CAP_NET_BIND_SERVICE

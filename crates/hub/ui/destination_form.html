@@ -19,7 +19,7 @@
   {% if dest.kind == "resend" %}
   {% if not resend_configured %}<div class="notice notice-warn">Set the Resend API key in <a href="/settings">Settings</a> before this destination can send.</div>{% endif %}
   <label for="from">From</label>
-  <input id="from" name="from" required maxlength="320" value="{{ dest.from }}" placeholder="Arr Apprise &lt;alerts@yourdomain.com&gt;">
+  <input id="from" name="from" required maxlength="320" value="{{ dest.from }}" placeholder="NotifyWizard &lt;alerts@yourdomain.com&gt;">
   <p class="help">Must use a domain verified in your Resend account.</p>
   <label for="to">Recipients</label>
   <textarea id="to" name="to" rows="4" required>{{ dest.to }}</textarea>

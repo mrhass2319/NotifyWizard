@@ -12,7 +12,7 @@ workspace = true
 path = "src/lib.rs"
 
 [[bin]]
-name = "arr-apprise-connector"
+name = "notifywizard-connector"
 path = "src/main.rs"
 
 [dependencies]

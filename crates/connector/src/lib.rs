@@ -1,4 +1,4 @@
-//! Connector library (used by `arr-apprise connector` and `arr-apprise-connector`): LAN-side agent for the Arr Apprise hub.
+//! Connector library (used by `notifywizard connector` and `notifywizard-connector`): LAN-side agent for the NotifyWizard hub.
 //!
 //! Receives webhooks / Apprise notifications from local apps, polls local app
 //! APIs read-only, and forwards normalized events to the hub over an
@@ -28,11 +28,11 @@ use queue::{EventSink, Outbox};
 const CONFIG_REFRESH: Duration = Duration::from_secs(30);
 const STATUS_INTERVAL: Duration = Duration::from_secs(60);
 
-/// Initialise logging (`RUST_LOG`, `ARR_APPRISE_LOG_FORMAT=json`).
+/// Initialise logging (`RUST_LOG`, `NOTIFYWIZARD_LOG_FORMAT=json`).
 pub fn init_tracing() {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
-    let json = std::env::var("ARR_APPRISE_LOG_FORMAT").map(|v| v == "json").unwrap_or(false);
+    let json = std::env::var("NOTIFYWIZARD_LOG_FORMAT").map(|v| v == "json").unwrap_or(false);
     let builder = tracing_subscriber::fmt().with_env_filter(filter).with_target(false);
     if json {
         builder.json().init();
@@ -132,7 +132,7 @@ async fn refresh_config(
 pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
     tls_server::install_default_crypto_provider();
     let path = config::config_path(args, std::env::var(config::CONFIG_ENV).ok())
-        .context("no config file: pass --config <path> or set ARR_APPRISE_CONNECTOR_CONFIG")?;
+        .context("no config file: pass --config <path> or set NOTIFYWIZARD_CONNECTOR_CONFIG")?;
     let cfg = Config::load(&path)?;
     if cfg.hub_url.scheme() == "http" {
         tracing::warn!("hub_url uses plain http (allowed only for loopback development)");

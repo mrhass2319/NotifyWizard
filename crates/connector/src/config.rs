@@ -15,7 +15,7 @@ use url::{Host, Url};
 
 use crate::identity::LocalSecrets;
 
-pub const CONFIG_ENV: &str = "ARR_APPRISE_CONNECTOR_CONFIG";
+pub const CONFIG_ENV: &str = "NOTIFYWIZARD_CONNECTOR_CONFIG";
 
 fn default_listen() -> SocketAddr {
     SocketAddr::from(([127, 0, 0, 1], 8090))
@@ -135,7 +135,7 @@ impl Config {
     }
 }
 
-/// `--config <path>`, `--config=<path>`, else `$ARR_APPRISE_CONNECTOR_CONFIG`.
+/// `--config <path>`, `--config=<path>`, else `$NOTIFYWIZARD_CONNECTOR_CONFIG`.
 pub fn config_path(args: impl IntoIterator<Item = String>, env: Option<String>) -> Option<PathBuf> {
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
@@ -288,12 +288,12 @@ mod tests {
     #[test]
     fn parses_config_with_defaults() {
         let cfg = Config::parse(
-            "hub_url = \"https://hub.example.org\"\ndata_dir = \"/var/lib/arr-apprise\"\nenrollment_token = \"tok\"\n",
+            "hub_url = \"https://hub.example.org\"\ndata_dir = \"/var/lib/notifywizard\"\nenrollment_token = \"tok\"\n",
         )
         .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(cfg.listen, default_listen());
         assert!(cfg.enrollment_token.is_some());
-        assert_eq!(cfg.store_dir(), PathBuf::from("/var/lib/arr-apprise/store"));
+        assert_eq!(cfg.store_dir(), PathBuf::from("/var/lib/notifywizard/store"));
         assert_eq!(cfg.hook_hint("abc"), "http://127.0.0.1:8090/hooks/abc");
         assert!(!format!("{cfg:?}").contains("tok\""), "token must not appear in Debug output");
         assert!(Config::parse("hub_url = \"http://hub.example.org\"\ndata_dir = \"/x\"\n").is_err());

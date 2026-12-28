@@ -5,7 +5,7 @@ notify.example.com {
 }
 
 # LAN-only testing with Caddy's internal CA (trust Caddy's root cert on your client):
-# https://arr-apprise.lan {
+# https://notifywizard.lan {
 # 	tls internal
 # 	reverse_proxy 127.0.0.1:8080
 # }

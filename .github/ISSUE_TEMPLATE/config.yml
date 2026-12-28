@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 🔒 Report a security vulnerability
+    url: https://github.com/mrhass2319/NotifyWizard/security/advisories/new
+    about: Please report security issues privately, never in public issues.
+  - name: 💬 Questions and help
+    url: https://github.com/mrhass2319/NotifyWizard/discussions
+    about: Ask questions and share ideas in Discussions.
+  - name: 📚 Documentation
+    url: https://github.com/mrhass2319/NotifyWizard/wiki
+    about: Installation, configuration and troubleshooting guides.
