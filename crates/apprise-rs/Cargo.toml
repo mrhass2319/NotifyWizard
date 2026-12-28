@@ -41,7 +41,7 @@ md-5 = "0.10"
 hkdf = "0.12"
 p256 = { version = "0.14", features = ["ecdsa", "ecdh"] }
 k256 = { version = "0.14", features = ["schnorr"] }
-jsonwebtoken = { version = "9", default-features = false }
+jsonwebtoken = { version = "10", default-features = false }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
 webpki-roots = "0.26"
 ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }
