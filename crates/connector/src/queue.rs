@@ -232,6 +232,7 @@ mod tests {
         let hub = HubClient::new(
             url::Url::parse(&server.uri()).unwrap_or_else(|e| panic!("{e}")),
             SecretString::from("t".to_owned()),
+            None,
         )
         .unwrap_or_else(|e| panic!("{e}"));
         assert!(outbox.flush_once(&hub).await.unwrap_or_else(|e| panic!("{e}")));

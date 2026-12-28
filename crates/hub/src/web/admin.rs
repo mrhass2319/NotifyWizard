@@ -183,6 +183,8 @@ async fn settings_view(
                 send_quota_per_hour => s.send_quota_per_hour,
             },
             webhook_url => format!("{}/webhooks/resend/{}", state.origin(), ctx.ws.as_str()),
+            tls_ca_pem => state.tls_ca_pem.get(),
+            tls_ca_fingerprint => state.tls_ca_pem.get().and_then(|p| tls_server::pem_fingerprint(p)),
             error => error,
         },
     )

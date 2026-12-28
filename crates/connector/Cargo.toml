@@ -18,6 +18,7 @@ path = "src/main.rs"
 [dependencies]
 shared-types.workspace = true
 adapters.workspace = true
+tls-server.workspace = true
 apprise-rs.workspace = true
 objstore.workspace = true
 tokio.workspace = true

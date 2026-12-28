@@ -13,6 +13,14 @@ pub struct OidcConfig {
     pub client_secret: Option<String>,
 }
 
+/// Built-in HTTPS server settings (`ARR_APPRISE_TLS` != off).
+#[derive(Clone, Debug)]
+pub struct HubTls {
+    pub mode: tls_server::TlsMode,
+    /// Optional plain-HTTP listener that only redirects to the public URL.
+    pub redirect_bind: Option<SocketAddr>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub data_dir: PathBuf,
@@ -25,6 +33,8 @@ pub struct Config {
     pub allow_local_login: bool,
     /// Use the right-most `X-Forwarded-For` entry as client IP (behind a trusted proxy).
     pub trust_forwarded_for: bool,
+    /// Built-in HTTPS; `None` = plain HTTP (loopback dev or behind a TLS proxy).
+    pub tls: Option<HubTls>,
 }
 
 fn env_opt(name: &str) -> Option<String> {
@@ -68,16 +78,83 @@ pub fn parse_public_url(raw: &str) -> anyhow::Result<Url> {
     Ok(url)
 }
 
+/// Host of the public URL as a certificate name (IPv6 without brackets).
+fn public_host(url: &Url) -> Option<String> {
+    match url.host()? {
+        url::Host::Domain(d) => Some(d.to_ascii_lowercase()),
+        url::Host::Ipv4(ip) => Some(ip.to_string()),
+        url::Host::Ipv6(ip) => Some(ip.to_string()),
+    }
+}
+
+fn list(v: Option<String>) -> Vec<String> {
+    v.map(|v| v.split(',').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect()).unwrap_or_default()
+}
+
+/// `ARR_APPRISE_TLS` = `off` (default) | `internal` | `files` | `acme`.
+fn parse_tls(public_url: &Url, env: &dyn Fn(&str) -> Option<String>) -> anyhow::Result<Option<HubTls>> {
+    let kind = env("ARR_APPRISE_TLS").unwrap_or_else(|| "off".into()).to_ascii_lowercase();
+    let host = || public_host(public_url).ok_or_else(|| anyhow!("ARR_APPRISE_PUBLIC_URL has no host"));
+    let mode = match kind.as_str() {
+        "off" | "0" | "false" | "no" => return Ok(None),
+        "internal" => {
+            let mut names = vec![host()?];
+            names.extend(list(env("ARR_APPRISE_TLS_NAMES")));
+            tls_server::TlsMode::Internal { names }
+        }
+        "files" => tls_server::TlsMode::Files {
+            cert: env("ARR_APPRISE_TLS_CERT_FILE")
+                .ok_or_else(|| anyhow!("ARR_APPRISE_TLS=files requires ARR_APPRISE_TLS_CERT_FILE"))?
+                .into(),
+            key: env("ARR_APPRISE_TLS_KEY_FILE")
+                .ok_or_else(|| anyhow!("ARR_APPRISE_TLS=files requires ARR_APPRISE_TLS_KEY_FILE"))?
+                .into(),
+        },
+        "acme" => {
+            if !env("ARR_APPRISE_ACME_ACCEPT_TOS").and_then(|v| parse_bool(&v)).unwrap_or(false) {
+                bail!("ARR_APPRISE_TLS=acme requires ARR_APPRISE_ACME_ACCEPT_TOS=1 (you agree to the CA's terms of service)");
+            }
+            let mut domains = list(env("ARR_APPRISE_ACME_DOMAINS"));
+            if domains.is_empty() {
+                domains.push(host()?);
+            }
+            let staging = env("ARR_APPRISE_ACME_STAGING").and_then(|v| parse_bool(&v)).unwrap_or(false);
+            let directory_url = env("ARR_APPRISE_ACME_DIRECTORY").unwrap_or_else(|| {
+                if staging { tls_server::LETS_ENCRYPT_STAGING } else { tls_server::LETS_ENCRYPT }.to_owned()
+            });
+            if !directory_url.starts_with("https://") {
+                bail!("ARR_APPRISE_ACME_DIRECTORY must be an https URL");
+            }
+            tls_server::TlsMode::Acme(tls_server::AcmeConfig {
+                domains,
+                contact_email: env("ARR_APPRISE_ACME_EMAIL"),
+                directory_url,
+            })
+        }
+        other => bail!("ARR_APPRISE_TLS must be off, internal, files or acme (got {other:?})"),
+    };
+    if public_url.scheme() != "https" {
+        bail!("ARR_APPRISE_TLS={kind} requires an https:// ARR_APPRISE_PUBLIC_URL");
+    }
+    let redirect_bind = env("ARR_APPRISE_HTTP_REDIRECT_BIND")
+        .map(|v| v.parse::<SocketAddr>())
+        .transpose()
+        .context("ARR_APPRISE_HTTP_REDIRECT_BIND must be host:port")?;
+    Ok(Some(HubTls { mode, redirect_bind }))
+}
+
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         let data_dir = PathBuf::from(env_opt("ARR_APPRISE_DATA_DIR").unwrap_or_else(|| "./data".into()));
-        let bind: SocketAddr = env_opt("ARR_APPRISE_BIND")
-            .unwrap_or_else(|| "127.0.0.1:8080".into())
-            .parse()
-            .context("ARR_APPRISE_BIND must be host:port")?;
         let public_url = parse_public_url(
             &env_opt("ARR_APPRISE_PUBLIC_URL").ok_or_else(|| anyhow!("ARR_APPRISE_PUBLIC_URL is required"))?,
         )?;
+        let tls = parse_tls(&public_url, &env_opt)?;
+        let default_bind = if tls.is_some() { "0.0.0.0:8443" } else { "127.0.0.1:8080" };
+        let bind: SocketAddr = env_opt("ARR_APPRISE_BIND")
+            .unwrap_or_else(|| default_bind.into())
+            .parse()
+            .context("ARR_APPRISE_BIND must be host:port")?;
         let setup_token = env_opt("ARR_APPRISE_SETUP_TOKEN");
         if let Some(t) = &setup_token {
             if t.len() < 16 {
@@ -104,6 +181,13 @@ impl Config {
         }
         let trust_forwarded_for =
             env_opt("ARR_APPRISE_TRUST_FORWARDED_FOR").and_then(|v| parse_bool(&v)).unwrap_or(false);
+        if tls.is_some() && insecure_cookies {
+            bail!("ARR_APPRISE_INSECURE_COOKIES must not be set when the built-in HTTPS server is enabled");
+        }
+        if tls.is_some() && trust_forwarded_for {
+            // Clients connect directly; trusting X-Forwarded-For would let them spoof their IP.
+            bail!("ARR_APPRISE_TRUST_FORWARDED_FOR must not be set with the built-in HTTPS server (no proxy in front)");
+        }
         Ok(Self {
             data_dir,
             bind,
@@ -113,6 +197,7 @@ impl Config {
             insecure_cookies,
             allow_local_login,
             trust_forwarded_for,
+            tls,
         })
     }
 
@@ -136,12 +221,14 @@ impl Config {
             insecure_cookies: false,
             allow_local_login: true,
             trust_forwarded_for: false,
+            tls: None,
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
 
     #[test]
@@ -152,5 +239,47 @@ mod tests {
         assert!(parse_public_url("http://hub.example.com").is_err());
         assert!(parse_public_url("https://hub.example.com/sub").is_err());
         assert!(parse_public_url("ftp://hub.example.com").is_err());
+    }
+
+    fn tls(url: &str, vars: &[(&str, &str)]) -> anyhow::Result<Option<HubTls>> {
+        let vars: Vec<(String, String)> = vars.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
+        let get = move |k: &str| vars.iter().find(|(n, _)| n == k).map(|(_, v)| v.clone());
+        parse_tls(&parse_public_url(url)?, &get)
+    }
+
+    #[test]
+    fn tls_modes() {
+        assert!(tls("https://hub.lan", &[]).unwrap().is_none());
+        let t = tls(
+            "https://192.168.1.5:8443",
+            &[("ARR_APPRISE_TLS", "internal"), ("ARR_APPRISE_TLS_NAMES", "hub.lan, ,10.0.0.2")],
+        )
+        .unwrap()
+        .unwrap();
+        match t.mode {
+            tls_server::TlsMode::Internal { names } => assert_eq!(names, ["192.168.1.5", "hub.lan", "10.0.0.2"]),
+            other => panic!("{other:?}"),
+        }
+        // TLS needs an https public URL.
+        assert!(tls("http://localhost:8080", &[("ARR_APPRISE_TLS", "internal")]).is_err());
+        assert!(tls("https://hub.lan", &[("ARR_APPRISE_TLS", "files")]).is_err());
+        assert!(tls("https://hub.lan", &[("ARR_APPRISE_TLS", "bogus")]).is_err());
+        // ACME requires explicit ToS acceptance and an https directory.
+        assert!(tls("https://hub.example.com", &[("ARR_APPRISE_TLS", "acme")]).is_err());
+        let acme = |extra: &[(&str, &str)]| {
+            let mut v = vec![("ARR_APPRISE_TLS", "acme"), ("ARR_APPRISE_ACME_ACCEPT_TOS", "1")];
+            v.extend_from_slice(extra);
+            tls("https://hub.example.com", &v)
+        };
+        match acme(&[("ARR_APPRISE_ACME_STAGING", "1")]).unwrap().unwrap().mode {
+            tls_server::TlsMode::Acme(a) => {
+                assert_eq!(a.domains, ["hub.example.com"]);
+                assert_eq!(a.directory_url, tls_server::LETS_ENCRYPT_STAGING);
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(acme(&[("ARR_APPRISE_ACME_DIRECTORY", "http://ca.example/dir")]).is_err());
+        let r = acme(&[("ARR_APPRISE_HTTP_REDIRECT_BIND", "0.0.0.0:80")]).unwrap().unwrap();
+        assert_eq!(r.redirect_bind, Some("0.0.0.0:80".parse().unwrap()));
     }
 }

@@ -207,11 +207,18 @@ pub async fn create_enrollment(State(state): State<AppState>, f: AuthForm) -> Ap
     };
     state.repo.put_if(repo::ENROLLMENTS, &util::sha256_hex(&token), None, &e).await?;
     state.repo.audit(&ctx.ws, ctx.uid(), "connector.enrollment_created", &name, "").await;
-    let snippet = format!(
-        "# connector.toml (pass with --config or ARR_APPRISE_CONNECTOR_CONFIG)\nhub_url = \"{}\"\ndata_dir = \"/var/lib/arr-apprise-connector\"\nlisten = \"0.0.0.0:8090\"\nenrollment_token = \"{}\"\n",
+    let mut snippet = format!(
+        "# connector.toml (pass with --config or ARR_APPRISE_CONNECTOR_CONFIG)\nhub_url = \"{}\"\ndata_dir = \"/var/lib/arr-apprise/connector\"\nlisten = \"0.0.0.0:8090\"\nenrollment_token = \"{}\"\n",
         state.origin(),
         token
     );
+    if let Some(ca) = state.tls_ca_pem.get() {
+        snippet.push_str(&format!(
+            "# Trust only this hub's internal CA (SHA-256 {})\nhub_ca = \"\"\"\n{}\"\"\"\n",
+            tls_server::pem_fingerprint(ca).unwrap_or_default(),
+            ca.trim_end().to_owned() + "\n"
+        ));
+    }
     let headers = HeaderMap::new();
     ui::page(
         &state,

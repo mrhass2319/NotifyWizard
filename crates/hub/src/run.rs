@@ -20,13 +20,30 @@ pub fn init_tracing() {
 
 /// Run the hub (configured from the environment) until SIGINT/SIGTERM.
 pub async fn run() -> anyhow::Result<()> {
+    tls_server::install_default_crypto_provider();
     let config = Config::from_env()?;
     let keys = objstore::Keyring::from_env()?;
     let store = objstore::Store::open(&config.data_dir, keys).await?;
-    let repo = Repo::new(store);
+    let repo = Repo::new(store.clone());
 
     let bind = config.bind;
+    let tls_cfg = config.tls.clone();
+    // Bind before obtaining certificates so ACME TLS-ALPN-01 validation can connect.
+    let listener = tokio::net::TcpListener::bind(bind).await?;
+    let tls = match &tls_cfg {
+        Some(t) => Some(tls_server::Tls::start(t.mode.clone(), store.clone()).await?),
+        None => None,
+    };
     let state = AppState::new(config, repo.clone(), PasswordCfg::PRODUCTION, None)?;
+    if let Some(ca) = tls.as_ref().and_then(|t| t.ca_pem()) {
+        // The CA certificate is public; export it for import into browsers / connectors.
+        let ca_path = state.config.data_dir.join("internal-ca.pem");
+        if let Err(e) = std::fs::write(&ca_path, ca) {
+            tracing::warn!(error = %e, "could not write {}", ca_path.display());
+        }
+        tracing::info!(fingerprint = %tls_server::pem_fingerprint(ca).unwrap_or_default(), path = %ca_path.display(), "internal HTTPS CA");
+        let _ = state.tls_ca_pem.set(ca.to_owned());
+    }
 
     if !repo.any_users().await? {
         let mut tok = state.setup_token.lock().map_err(|_| anyhow::anyhow!("setup token lock poisoned"))?;
@@ -43,12 +60,35 @@ pub async fn run() -> anyhow::Result<()> {
     tokio::spawn(crate::delivery::run_worker(state.delivery.clone()));
     tokio::spawn(janitor(state.clone()));
 
+    let origin = state.origin();
     let app = crate::web::router(state);
-    let listener = tokio::net::TcpListener::bind(bind).await?;
-    tracing::info!(%bind, "hub listening");
-    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
-        .with_graceful_shutdown(shutdown())
-        .await?;
+    let Some(tls) = tls else {
+        tracing::info!(%bind, "hub listening (plain HTTP: put a TLS proxy in front or set ARR_APPRISE_TLS)");
+        axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
+            .with_graceful_shutdown(shutdown())
+            .await?;
+        return Ok(());
+    };
+    let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
+    let redirect = match tls_cfg.and_then(|t| t.redirect_bind) {
+        Some(rb) => {
+            let l = tokio::net::TcpListener::bind(rb).await?;
+            tracing::info!(bind = %rb, "HTTP->HTTPS redirect listening");
+            let mut rx = stop_rx.clone();
+            Some(tokio::spawn(tls_server::serve_redirect(l, origin, async move {
+                let _ = rx.changed().await;
+            })))
+        }
+        None => None,
+    };
+    tracing::info!(%bind, "hub listening (HTTPS, TLS 1.3)");
+    let result = tls_server::serve_tls(listener, &tls, app, shutdown()).await;
+    let _ = stop_tx.send(true);
+    if let Some(r) = redirect {
+        let _ = r.await;
+    }
+    drop(stop_rx);
+    result?;
     Ok(())
 }
 

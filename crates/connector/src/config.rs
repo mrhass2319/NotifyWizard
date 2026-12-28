@@ -21,6 +21,18 @@ fn default_listen() -> SocketAddr {
     SocketAddr::from(([127, 0, 0, 1], 8090))
 }
 
+/// Listener TLS mode for the connector's webhook server.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ListenTls {
+    #[default]
+    Off,
+    /// Self-managed, name-constrained CA stored in the encrypted local store.
+    Internal,
+    /// PEM certificate chain + private key files (reloaded on change).
+    Files,
+}
+
 /// Contents of the connector's TOML config file.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -38,12 +50,40 @@ pub struct Config {
     /// How local apps reach this connector; used only for log hints.
     #[serde(default)]
     pub public_base_url: Option<Url>,
+    /// PEM CA certificate to trust for the hub (e.g. the hub's internal CA).
+    /// When set (inline or via `hub_ca_file`), the public web PKI is NOT trusted.
+    #[serde(default)]
+    pub hub_ca: Option<String>,
+    #[serde(default)]
+    pub hub_ca_file: Option<PathBuf>,
+    /// Serve the webhook listener over HTTPS (TLS 1.3 only).
+    #[serde(default)]
+    pub tls: ListenTls,
+    #[serde(default)]
+    pub tls_cert_file: Option<PathBuf>,
+    #[serde(default)]
+    pub tls_key_file: Option<PathBuf>,
+    /// Certificate names (DNS names / IPs) for `tls = "internal"`.
+    #[serde(default)]
+    pub tls_names: Vec<String>,
 }
 
 impl Config {
     pub fn parse(text: &str) -> anyhow::Result<Self> {
         let cfg: Config = toml::from_str(text).context("invalid connector config")?;
         validate_hub_url(&cfg.hub_url)?;
+        if cfg.hub_ca.is_some() && cfg.hub_ca_file.is_some() {
+            bail!("set only one of hub_ca and hub_ca_file");
+        }
+        match cfg.tls {
+            ListenTls::Files if cfg.tls_cert_file.is_none() || cfg.tls_key_file.is_none() => {
+                bail!("tls = \"files\" requires tls_cert_file and tls_key_file")
+            }
+            ListenTls::Internal if cfg.tls_names.is_empty() => {
+                bail!("tls = \"internal\" requires tls_names (the names/IPs your apps use to reach this connector)")
+            }
+            _ => {}
+        }
         if let Some(p) = &cfg.public_base_url {
             if !matches!(p.scheme(), "http" | "https") {
                 bail!("public_base_url must be http(s)");
@@ -57,17 +97,40 @@ impl Config {
         Self::parse(&text)
     }
 
+    /// PEM of the CA pinned for hub connections, if configured.
+    pub fn hub_ca_pem(&self) -> anyhow::Result<Option<String>> {
+        match (&self.hub_ca, &self.hub_ca_file) {
+            (Some(p), _) => Ok(Some(p.clone())),
+            (None, Some(f)) => {
+                Ok(Some(std::fs::read_to_string(f).with_context(|| format!("reading hub_ca_file {}", f.display()))?))
+            }
+            (None, None) => Ok(None),
+        }
+    }
+
+    /// Listener TLS as a `tls_server` mode, if enabled.
+    pub fn listen_tls(&self) -> Option<tls_server::TlsMode> {
+        match self.tls {
+            ListenTls::Off => None,
+            ListenTls::Internal => Some(tls_server::TlsMode::Internal { names: self.tls_names.clone() }),
+            ListenTls::Files => Some(tls_server::TlsMode::Files {
+                cert: self.tls_cert_file.clone().unwrap_or_default(),
+                key: self.tls_key_file.clone().unwrap_or_default(),
+            }),
+        }
+    }
+
     pub fn store_dir(&self) -> PathBuf {
         self.data_dir.join("store")
     }
 
     /// Webhook URL hint for logs.
     pub fn hook_hint(&self, source_id: &str) -> String {
-        let base = self
-            .public_base_url
-            .as_ref()
-            .map(|u| u.as_str().trim_end_matches('/').to_owned())
-            .unwrap_or_else(|| format!("http://{}", self.listen));
+        let base =
+            self.public_base_url.as_ref().map(|u| u.as_str().trim_end_matches('/').to_owned()).unwrap_or_else(|| {
+                let scheme = if self.tls == ListenTls::Off { "http" } else { "https" };
+                format!("{scheme}://{}", self.listen)
+            });
         format!("{base}/hooks/{source_id}")
     }
 }
@@ -193,6 +256,20 @@ mod tests {
 
     fn url(s: &str) -> Url {
         Url::parse(s).unwrap_or_else(|e| panic!("{s}: {e}"))
+    }
+
+    #[test]
+    fn tls_options() {
+        let base = "hub_url = \"https://hub.lan:8443\"\ndata_dir = \"/tmp/x\"\n";
+        let ok = Config::parse(&format!("{base}hub_ca = \"PEM\"\ntls = \"internal\"\ntls_names = [\"10.0.0.3\"]\n"))
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(ok.hub_ca_pem().unwrap_or_else(|e| panic!("{e}")).as_deref(), Some("PEM"));
+        assert!(ok.hook_hint("a").starts_with("https://"));
+        assert!(matches!(ok.listen_tls(), Some(tls_server::TlsMode::Internal { .. })));
+        assert!(Config::parse(&format!("{base}hub_ca = \"A\"\nhub_ca_file = \"/b\"\n")).is_err());
+        assert!(Config::parse(&format!("{base}tls = \"internal\"\n")).is_err());
+        assert!(Config::parse(&format!("{base}tls = \"files\"\ntls_cert_file = \"/c\"\n")).is_err());
+        assert!(Config::parse(&format!("{base}tls = \"acme\"\n")).is_err());
     }
 
     #[test]

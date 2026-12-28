@@ -1,14 +1,17 @@
-# Example only. Put a TLS-terminating reverse proxy in front of the hub.
+# Example only. The hub serves HTTPS itself (built-in rustls server, TLS 1.3 only).
+# Internal CA is exported to the hub-data volume as internal-ca.pem.
 services:
   hub:
     image: arr-apprise
     command: ["hub"]
     environment:
-      ARR_APPRISE_PUBLIC_URL: https://notify.example.com
-      ARR_APPRISE_BIND: 0.0.0.0:8080
+      ARR_APPRISE_PUBLIC_URL: https://notify.example.com:8443
+      ARR_APPRISE_TLS: internal        # or acme (+ ARR_APPRISE_ACME_ACCEPT_TOS=1) / files / off behind a proxy
+      ARR_APPRISE_BIND: 0.0.0.0:8443
       ARR_APPRISE_MASTER_KEYS_FILE: /run/secrets/hub_keys
     secrets: [hub_keys]
     volumes: [hub-data:/data]
+    ports: ["8443:8443"]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -18,7 +21,7 @@ services:
     environment:
       ARR_APPRISE_MASTER_KEYS_FILE: /run/secrets/connector_keys
     secrets: [connector_keys]
-    volumes: [connector-data:/var/lib/arr-apprise-connector, ./connector.toml:/config/connector.toml:ro]
+    volumes: [connector-data:/var/lib/arr-apprise/connector, ./connector.toml:/config/connector.toml:ro]
     ports: ["8090:8090"]
     read_only: true
     cap_drop: [ALL]

@@ -78,13 +78,14 @@ ARR_APPRISE_PUBLIC_URL=http://127.0.0.1:8080 ARR_APPRISE_INSECURE_COOKIES=1 \
 ./target/release/arr-apprise connector --config connector.toml   # separate master key in production
 ```
 
-Production: run the hub behind a TLS reverse proxy with an `https` public URL. Container builds are in [docker/](docker); see [docker/compose.example.yml](docker/compose.example.yml). Back up the data directory **and** its master keys. Without the keys the data cannot be read.
+Production: enable the built-in HTTPS server (`ARR_APPRISE_TLS=internal|acme|files`, see [docs/LINUX_INSTALL.md §5](docs/LINUX_INSTALL.md#5-https-the-built-in-server)) or run with `ARR_APPRISE_TLS=off` behind a TLS reverse proxy. Container builds are in [docker/](docker); see [docker/compose.example.yml](docker/compose.example.yml). Back up the data directory **and** its master keys. Without the keys the data cannot be read.
 
 An end-to-end smoke test (hub + connector + Sonarr webhook + local sink) lives in [scripts/e2e_smoke.py](scripts/e2e_smoke.py).
 
 ## Security summary
 
 - Written entirely in Rust with `unsafe_code = forbid` and rustls only. CI runs clippy `-D warnings` and `cargo deny` (RustSec advisories, licenses, sources).
+- Built-in HTTPS server (rustls + aws-lc-rs): TLS 1.3 only, post-quantum hybrid key exchange (X25519MLKEM768) preferred, HTTP/2, HSTS, no 0-RTT, handshake/header timeouts and connection caps. Certificates come from a name-constrained internal CA, Let's Encrypt (ACME TLS-ALPN-01) or your own files; private keys live only in the encrypted store. Connectors can pin the hub's CA (`hub_ca`) and serve their webhook listener over TLS too.
 - Invite-only access: argon2id + TOTP or OIDC (PKCE + nonce). Sessions use `__Host-` cookies. CSRF is checked with a token plus Origin. Logins are rate-limited.
 - Strict CSP with no JavaScript. Previews of user templates run in a sandboxed iframe.
 - Encryption at rest:

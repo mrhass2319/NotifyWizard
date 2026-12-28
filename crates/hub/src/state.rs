@@ -32,6 +32,8 @@ pub struct AppInner {
     pub delivery: DeliveryCtx,
     /// Effective setup token (configured or generated at startup).
     pub setup_token: Mutex<Option<String>>,
+    /// Internal CA certificate (PEM) when the built-in HTTPS server uses `internal` mode.
+    pub tls_ca_pem: std::sync::OnceLock<String>,
 }
 
 #[derive(Clone)]
@@ -69,6 +71,7 @@ impl AppState {
             dummy_hash,
             delivery: DeliveryCtx { repo: repo.clone(), quota: Arc::new(SendQuota::default()), resend_base_url },
             setup_token: Mutex::new(setup_token),
+            tls_ca_pem: std::sync::OnceLock::new(),
             repo,
             config,
         })))

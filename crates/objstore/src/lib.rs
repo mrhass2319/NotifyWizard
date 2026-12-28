@@ -143,6 +143,22 @@ fn forbidden_key_file_bits(path: &std::path::Path) -> u32 {
     }
 }
 
+/// True if a secret file (key material) is not accessible by group/others.
+/// Files in systemd's `$CREDENTIALS_DIRECTORY` may be group-readable.
+pub fn is_private_file(path: &std::path::Path) -> std::io::Result<bool> {
+    let meta = fs::metadata(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        Ok(meta.permissions().mode() & forbidden_key_file_bits(path) == 0)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        Ok(true)
+    }
+}
+
 impl Keyring {
     /// Parse `kid:base64key[,kid:base64key...]`. Each key must decode to 32 bytes;
     /// key ids are `[A-Za-z0-9_-]{1,32}`.
@@ -190,18 +206,11 @@ impl Keyring {
             }
         }
         if let Some(path) = std::env::var_os(ENV_KEYS_FILE) {
-            let meta = fs::metadata(&path)?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                if meta.permissions().mode() & forbidden_key_file_bits(std::path::Path::new(&path)) != 0 {
-                    return Err(StoreError::InvalidKey(
-                        "master key file must not be accessible by group/others (chmod 600)".into(),
-                    ));
-                }
+            if !is_private_file(std::path::Path::new(&path))? {
+                return Err(StoreError::InvalidKey(
+                    "master key file must not be accessible by group/others (chmod 600)".into(),
+                ));
             }
-            #[cfg(not(unix))]
-            let _ = meta;
             let content = Zeroizing::new(fs::read_to_string(&path)?);
             return Self::parse(content.trim());
         }

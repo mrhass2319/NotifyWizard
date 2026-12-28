@@ -25,9 +25,20 @@ pub enum HubError {
     Transient(String),
 }
 
-fn http_client() -> anyhow::Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .use_rustls_tls()
+/// HTTP client for the hub. With `ca_pem`, only that CA is trusted (no public roots).
+fn http_client(ca_pem: Option<&str>) -> anyhow::Result<reqwest::Client> {
+    let mut b = reqwest::Client::builder();
+    if let Some(pem) = ca_pem {
+        let certs = reqwest::Certificate::from_pem_bundle(pem.as_bytes()).context("parsing hub CA PEM")?;
+        if certs.is_empty() {
+            bail!("hub CA PEM contains no certificate");
+        }
+        b = b.tls_built_in_root_certs(false);
+        for c in certs {
+            b = b.add_root_certificate(c);
+        }
+    }
+    b.use_rustls_tls()
         .https_only(false)
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(30))
@@ -75,8 +86,8 @@ async fn read_json<T: DeserializeOwned>(mut resp: Response) -> Result<T, HubErro
 }
 
 /// First-run enrollment (no bearer token yet).
-pub async fn enroll(base: &Url, req: &EnrollRequest) -> anyhow::Result<EnrollResponse> {
-    let client = http_client()?;
+pub async fn enroll(base: &Url, ca_pem: Option<&str>, req: &EnrollRequest) -> anyhow::Result<EnrollResponse> {
+    let client = http_client(ca_pem)?;
     let resp = client
         .post(hub_endpoint(base, protocol::ENROLL_PATH)?)
         .json(req)
@@ -98,8 +109,8 @@ pub struct HubClient {
 }
 
 impl HubClient {
-    pub fn new(base: Url, token: SecretString) -> anyhow::Result<Self> {
-        Ok(Self { http: http_client()?, base, token })
+    pub fn new(base: Url, token: SecretString, ca_pem: Option<&str>) -> anyhow::Result<Self> {
+        Ok(Self { http: http_client(ca_pem)?, base, token })
     }
 
     fn auth(&self) -> Result<HeaderValue, HubError> {
@@ -177,7 +188,7 @@ mod tests {
             .mount(&server)
             .await;
         let base = Url::parse(&server.uri()).unwrap_or_else(|e| panic!("{e}"));
-        let hub = HubClient::new(base, SecretString::from("tok123".to_owned())).unwrap_or_else(|e| panic!("{e}"));
+        let hub = HubClient::new(base, SecretString::from("tok123".to_owned()), None).unwrap_or_else(|e| panic!("{e}"));
         let r = hub.post_events(&[]).await.unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(r.accepted, 0);
         assert!(matches!(hub.fetch_config().await, Err(HubError::Unauthorized)));

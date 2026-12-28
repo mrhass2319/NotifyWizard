@@ -1,0 +1,38 @@
+[package]
+publish = false
+name = "tls-server"
+description = "Built-in hardened HTTPS server: TLS 1.3 only, post-quantum hybrid key exchange, file/internal-CA/ACME certificates"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+objstore.workspace = true
+tokio.workspace = true
+axum.workspace = true
+tower = { workspace = true, features = ["util"] }
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+bytes.workspace = true
+http.workspace = true
+rustls.workspace = true
+tokio-rustls.workspace = true
+rcgen.workspace = true
+instant-acme.workspace = true
+x509-parser.workspace = true
+time.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+sha2.workspace = true
+hex.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -12,7 +12,12 @@ serves a server-rendered admin UI that contains no JavaScript.
 | `ARR_APPRISE_PUBLIC_URL` | **required** | External origin, e.g. `https://hub.example.com`. Must be `https` unless the host is loopback. Used for Origin/CSRF checks, links, OIDC redirect and HSTS. |
 | `ARR_APPRISE_MASTER_KEYS` / `ARR_APPRISE_MASTER_KEYS_FILE` | **required** | Encryption keys for the object store: `kid:base64(32 bytes)[,kid:...]`. The first key encrypts new writes; the others stay readable for rotation. |
 | `ARR_APPRISE_DATA_DIR` | `./data` | Encrypted object store directory. This is the whole database; back it up together with the keys. |
-| `ARR_APPRISE_BIND` | `127.0.0.1:8080` | Listen address. Put a TLS-terminating reverse proxy in front. |
+| `ARR_APPRISE_BIND` | `127.0.0.1:8080` (`0.0.0.0:8443` with TLS) | Listen address. |
+| `ARR_APPRISE_TLS` | `off` | Built-in HTTPS server (rustls/aws-lc-rs, TLS 1.3 only, X25519MLKEM768 preferred, HTTP/2): `internal` (own name-constrained CA; CA exported to `<data dir>/internal-ca.pem` and shown in Settings), `acme` (Let's Encrypt via TLS-ALPN-01), `files` (PEM chain + key, hot-reloaded) or `off` (behind a TLS proxy). Requires an `https` public URL; rejects `INSECURE_COOKIES` and `TRUST_FORWARDED_FOR`. |
+| `ARR_APPRISE_TLS_NAMES` | unset | Extra DNS names / IPs for `internal` (the public URL host is always included). |
+| `ARR_APPRISE_TLS_CERT_FILE`, `ARR_APPRISE_TLS_KEY_FILE` | unset | Certificate chain and private key for `files`. The key must not be group/other-readable. |
+| `ARR_APPRISE_ACME_ACCEPT_TOS`, `_EMAIL`, `_DOMAINS`, `_STAGING`, `_DIRECTORY` | unset | `acme` mode: ToS acceptance (required), contact, domains (default: public URL host), Let's Encrypt staging, custom https directory. Port 443 must be reachable. |
+| `ARR_APPRISE_HTTP_REDIRECT_BIND` | unset | Optional plain-HTTP listener that only 308-redirects to the public URL. |
 | `ARR_APPRISE_SETUP_TOKEN` | generated | Needed for `/setup` while no users exist. If unset, a token is generated and logged once at startup. Minimum 16 characters. |
 | `ARR_APPRISE_OIDC_ISSUER`, `_CLIENT_ID`, `_CLIENT_SECRET` | unset | Enables "Sign in with SSO". Uses authorization code + PKCE + nonce. Redirect URI: `<public url>/auth/oidc/callback`. |
 | `ARR_APPRISE_ALLOW_LOCAL_LOGIN` | `true` | Password + TOTP login. Can only be disabled when OIDC is configured. |

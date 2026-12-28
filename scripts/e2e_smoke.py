@@ -45,6 +45,7 @@ import os
 import re
 import shutil
 import socket
+import ssl
 import struct
 import subprocess
 import sys
@@ -55,6 +56,12 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from html import unescape
+
+# Client TLS context for --tls runs: trusts ONLY the CAs loaded into it (hub +
+# connector internal CAs), TLS 1.3 only, hostname verification on.
+SSL_CTX = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+if ssl.HAS_TLSv1_3:
+    SSL_CTX.minimum_version = ssl.TLSVersion.TLSv1_3
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(ROOT, "crates", "adapters", "tests", "fixtures")
@@ -116,7 +123,9 @@ class Browser:
     def __init__(self, base):
         self.base = base
         self.jar = http.cookiejar.CookieJar()
-        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar), NoRedirect)
+        self.opener = urllib.request.build_opener(
+            urllib.request.HTTPCookieProcessor(self.jar), NoRedirect, urllib.request.HTTPSHandler(context=SSL_CTX)
+        )
         self.csrf = None
 
     def _do(self, req):
@@ -224,7 +233,7 @@ def webhook(conn_base, source_id, body, user, password):
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
+        with urllib.request.urlopen(req, timeout=15, context=SSL_CTX if conn_base.startswith("https") else None) as r:
             return r.status
     except urllib.error.HTTPError as e:
         return e.code
@@ -250,8 +259,12 @@ def main():
     ap = argparse.ArgumentParser(description="Arr Apprise end-to-end smoke test")
     ap.add_argument("--no-build", action="store_true", help="skip cargo build")
     ap.add_argument("--keep", action="store_true", help="keep the work dir (data + logs)")
+    ap.add_argument("--tls", action="store_true",
+                    help="run hub and connector with the built-in HTTPS server (internal CA)")
     ap.add_argument("--bin", help="path to a prebuilt arr-apprise executable (implies --no-build)")
     args = ap.parse_args()
+    if args.tls and not ssl.HAS_TLSv1_3:
+        sys.exit(f"--tls needs a Python linked against OpenSSL with TLS 1.3 (this one: {ssl.OPENSSL_VERSION})")
 
     if not args.no_build and not args.bin:
         log("building arr-apprise ...")
@@ -268,8 +281,9 @@ def main():
     try:
         sink = Sink()
         hub_port, conn_port = free_port(), free_port()
-        hub_base = f"http://127.0.0.1:{hub_port}"
-        conn_base = f"http://127.0.0.1:{conn_port}"
+        scheme = "https" if args.tls else "http"
+        hub_base = f"{scheme}://localhost:{hub_port}" if args.tls else f"http://127.0.0.1:{hub_port}"
+        conn_base = f"{scheme}://127.0.0.1:{conn_port}"
         hub_data = os.path.join(work, "hub-data")
         conn_data = os.path.join(work, "connector-data")
         setup_token = base64.urlsafe_b64encode(os.urandom(24)).decode().rstrip("=")
@@ -291,18 +305,34 @@ def main():
                 return fh.read()
 
         log(f"starting hub on {hub_base} (sink on :{sink.port})")
-        start(hub_bin, {
+        hub_env = {
             "ARR_APPRISE_PUBLIC_URL": hub_base,
             "ARR_APPRISE_MASTER_KEYS": hub_key,
             "ARR_APPRISE_DATA_DIR": hub_data,
             "ARR_APPRISE_BIND": f"127.0.0.1:{hub_port}",
             "ARR_APPRISE_SETUP_TOKEN": setup_token,
-            "ARR_APPRISE_INSECURE_COOKIES": "1",
-        }, "hub.log")
+        }
+        if args.tls:
+            hub_env["ARR_APPRISE_TLS"] = "internal"
+        else:
+            hub_env["ARR_APPRISE_INSECURE_COOKIES"] = "1"
+        start(hub_bin, hub_env, "hub.log")
+        hub_ca = os.path.join(hub_data, "internal-ca.pem")
+        loaded = set()
+
+        def load_ca(path):
+            if path in loaded or not os.path.exists(path):
+                return path in loaded
+            SSL_CTX.load_verify_locations(cafile=path)
+            loaded.add(path)
+            return True
 
         def hub_up():
+            if args.tls and not load_ca(hub_ca):
+                return False
             try:
-                with urllib.request.urlopen(hub_base + "/healthz", timeout=2) as r:
+                with urllib.request.urlopen(hub_base + "/healthz", timeout=2,
+                                            context=SSL_CTX if args.tls else None) as r:
                     return r.status == 200
             except Exception:
                 return False
@@ -368,6 +398,12 @@ def main():
                 f'listen = "127.0.0.1:{conn_port}"\n'
                 f'enrollment_token = "{m.group(1)}"\n'
             )
+            if args.tls:
+                fh.write(f'hub_ca_file = "{hub_ca}"\ntls = "internal"\ntls_names = ["127.0.0.1"]\n')
+        if args.tls:
+            check("enrollment snippet pins the hub CA", "hub_ca = " in unescape(html) and "BEGIN CERTIFICATE" in html)
+            _, shtml, _ = b.get("/settings")
+            check("settings page shows the CA fingerprint", "HTTPS certificate authority" in shtml)
         conn_env = {"ARR_APPRISE_MASTER_KEYS": conn_key}
         log(f"starting connector on {conn_base}")
         start(conn_bin + ["--config", cfg_path], conn_env, "connector.log")
@@ -410,6 +446,8 @@ def main():
             start(conn_bin + ["--config", cfg_path], conn_env, "connector.log")
             wait_for(ready, 20, 1, "connector to load the source after restart")
         check("connector loaded the source config", True)
+        if args.tls:
+            require("connector listener CA exported", load_ca(os.path.join(conn_data, "listener-ca.pem")))
 
         with open(os.path.join(FIXTURES, "sonarr_download.json")) as fh:
             download = json.load(fh)

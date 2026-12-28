@@ -22,6 +22,7 @@ apprise-rs.workspace = true
 resend-client.workspace = true
 templates.workspace = true
 adapters.workspace = true
+tls-server.workspace = true
 tokio.workspace = true
 axum.workspace = true
 tower.workspace = true

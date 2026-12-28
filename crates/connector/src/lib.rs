@@ -130,6 +130,7 @@ async fn refresh_config(
 /// Run the connector until SIGINT/SIGTERM. `args` are the command-line
 /// arguments after the program/subcommand name (e.g. `--config <path>`).
 pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
+    tls_server::install_default_crypto_provider();
     let path = config::config_path(args, std::env::var(config::CONFIG_ENV).ok())
         .context("no config file: pass --config <path> or set ARR_APPRISE_CONNECTOR_CONFIG")?;
     let cfg = Config::load(&path)?;
@@ -144,7 +145,7 @@ pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
 
     let identity = identity::load_or_enroll(&store, &cfg).await?;
     tracing::info!(connector_id = %identity.connector_id, "connector identity loaded");
-    let hub = Arc::new(HubClient::new(cfg.hub_url.clone(), identity.token.clone())?);
+    let hub = Arc::new(HubClient::new(cfg.hub_url.clone(), identity.token.clone(), cfg.hub_ca_pem()?.as_deref())?);
 
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let registry = Arc::new(Registry::default());
@@ -187,14 +188,31 @@ pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
     });
     let listener =
         tokio::net::TcpListener::bind(cfg.listen).await.with_context(|| format!("binding {}", cfg.listen))?;
-    tracing::info!(listen = %cfg.listen, "listening for webhooks and Apprise notifications");
+    let tls = match cfg.listen_tls() {
+        Some(mode) => Some(tls_server::Tls::start(mode, store.clone()).await.context("starting listener TLS")?),
+        None => None,
+    };
+    if let Some(ca) = tls.as_ref().and_then(|t| t.ca_pem()) {
+        let ca_path = cfg.data_dir.join("listener-ca.pem");
+        if let Err(e) = std::fs::write(&ca_path, ca) {
+            tracing::warn!(error = %e, "could not write {}", ca_path.display());
+        }
+        tracing::info!(fingerprint = %tls_server::pem_fingerprint(ca).unwrap_or_default(), path = %ca_path.display(), "listener internal CA (import into apps that validate certificates)");
+    }
+    tracing::info!(listen = %cfg.listen, https = tls.is_some(), "listening for webhooks and Apprise notifications");
     let mut server_shutdown = shutdown_rx.clone();
     let server = tokio::spawn(async move {
-        axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
-            .with_graceful_shutdown(async move {
-                let _ = server_shutdown.changed().await;
-            })
-            .await
+        let stop = async move {
+            let _ = server_shutdown.changed().await;
+        };
+        match tls {
+            Some(tls) => tls_server::serve_tls(listener, &tls, app, stop).await,
+            None => {
+                axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
+                    .with_graceful_shutdown(stop)
+                    .await
+            }
+        }
     });
 
     let signal = shutdown_signal();

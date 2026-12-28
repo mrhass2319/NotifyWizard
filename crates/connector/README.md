@@ -10,7 +10,7 @@ Pass the config path with `--config <path>` or the `ARR_APPRISE_CONNECTOR_CONFIG
 # Hub URL. Must use https (plain http is accepted only for localhost/loopback during development).
 hub_url = "https://notify.example.org"
 # Where the encrypted local store lives (identity, poll state, outbox).
-data_dir = "/var/lib/arr-apprise-connector"
+data_dir = "/var/lib/arr-apprise/connector"
 # Address local apps send webhooks to. Defaults to 127.0.0.1:8090.
 listen = "0.0.0.0:8090"
 # One-time token from the hub UI. You can remove it after the first successful start.
@@ -18,6 +18,17 @@ enrollment_token = "paste-token-here"
 # Optional. Tells the connector how your apps reach it; used only in log hints.
 public_base_url = "http://192.168.1.20:8090"
 ```
+
+TLS options:
+
+| Key | Purpose |
+|---|---|
+| `hub_ca` / `hub_ca_file` | PEM CA (inline or file) for the hub, e.g. the hub's internal CA (included in the enrollment snippet). When set, **only** this CA is trusted for hub connections; public roots are ignored. Set at most one. |
+| `tls` | `"off"` (default), `"internal"` or `"files"`: serve the webhook/ingest listener over HTTPS (TLS 1.3 only, X25519MLKEM768 preferred). |
+| `tls_names` | Required for `internal`: names/IPs apps use to reach the connector. Its own name-constrained CA is kept in the encrypted store and exported to `<data_dir>/listener-ca.pem`. |
+| `tls_cert_file`, `tls_key_file` | Required for `files` (PEM; key must not be group/other-readable; hot-reloaded). |
+
+The .NET *Arr apps validate certificates: import `listener-ca.pem` where the app runs, or set *Certificate Validation* to *Disabled for Local Addresses*.
 
 The local store is encrypted with master keys provided in `ARR_APPRISE_MASTER_KEYS` (`kid:base64key[,…]`) or in a file named by `ARR_APPRISE_MASTER_KEYS_FILE` (that file must be chmod 600). Set `RUST_LOG` to change verbosity and `ARR_APPRISE_LOG_FORMAT=json` for JSON logs. Logs never contain secrets or webhook bodies.
 

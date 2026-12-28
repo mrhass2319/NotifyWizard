@@ -12,6 +12,9 @@ EnvironmentFile=/etc/arr-apprise/hub.env
 # Master keys: root-only file on disk, exposed to the service as a private 0400 credential.
 LoadCredential=master_keys:/etc/arr-apprise/hub.keys
 Environment=ARR_APPRISE_MASTER_KEYS_FILE=%d/master_keys
+# ARR_APPRISE_TLS=files: expose the private key the same way and point
+# ARR_APPRISE_TLS_KEY_FILE at /run/credentials/arr-apprise-hub.service/tls_key
+#LoadCredential=tls_key:/etc/arr-apprise/tls/privkey.pem
 Environment=ARR_APPRISE_DATA_DIR=/var/lib/arr-apprise/hub
 ExecStart=/usr/local/bin/arr-apprise hub
 Restart=on-failure
@@ -40,6 +43,10 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 RemoveIPC=yes
+# No capabilities. To listen on 443 (e.g. ACME), add a drop-in (systemctl edit arr-apprise-hub):
+#   [Service]
+#   CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+#   AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=
 AmbientCapabilities=
 SystemCallArchitectures=native

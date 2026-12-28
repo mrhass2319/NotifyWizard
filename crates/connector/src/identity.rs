@@ -73,7 +73,7 @@ pub async fn load_or_enroll(store: &objstore::Store, cfg: &Config) -> anyhow::Re
         hostname: std::env::var("HOSTNAME").ok().filter(|h| !h.is_empty() && h.len() < 256),
         version: env!("CARGO_PKG_VERSION").to_owned(),
     };
-    let resp = hub_client::enroll(&cfg.hub_url, &req).await?;
+    let resp = hub_client::enroll(&cfg.hub_url, cfg.hub_ca_pem()?.as_deref(), &req).await?;
     stored.connector_id = Some(resp.connector_id.clone());
     stored.connector_token = Some(resp.connector_token.clone());
     store.put(IDENTITY_COLLECTION, IDENTITY_ID, &stored).await?;

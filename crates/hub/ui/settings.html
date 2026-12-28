@@ -39,4 +39,12 @@
   </section>
   <p><button type="submit" class="btn btn-primary">Save settings</button></p>
 </form>
+{% if tls_ca_pem %}
+<section class="card stack">
+  <h2>HTTPS certificate authority</h2>
+  <p class="help">This hub serves HTTPS with its own CA, restricted (name-constrained) to this hub's names. Import it into your browser or OS trust store to remove the certificate warning. Verify the fingerprint after importing.</p>
+  <p>SHA-256 <code class="break">{{ tls_ca_fingerprint }}</code></p>
+  <pre class="code">{{ tls_ca_pem }}</pre>
+</section>
+{% endif %}
 {% endblock %}
