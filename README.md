@@ -109,7 +109,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md). Please do not open pu
 | Topic | Where |
 |---|---|
 | Install, configure, HTTPS, operations | [docs/LINUX_INSTALL.md](docs/LINUX_INSTALL.md) |
-| Full documentation | [GitHub Wiki](https://github.com/mrhass2319/NotifyWizard/wiki) |
+| Full documentation | [GitHub Wiki](https://github.com/mrhass2319/NotifyWizard/wiki) (source: [docs/wiki/](docs/wiki/Home.md)) |
 | Hub configuration reference | [crates/hub/README.md](crates/hub/README.md) |
 | Connector configuration reference | [crates/connector/README.md](crates/connector/README.md) |
 | Notification services | [crates/apprise-rs/README.md](crates/apprise-rs/README.md) |

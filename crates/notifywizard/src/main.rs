@@ -74,7 +74,7 @@ fn dispatch(cmd: &str, args: Vec<String>) -> anyhow::Result<()> {
             let [dir] = rest.as_slice() else { bail!("usage: notifywizard rekey <store-dir>") };
             let dir = std::path::PathBuf::from(dir);
             if !dir.join("store.meta").exists() {
-                bail!("{} is not an NotifyWizard store (no store.meta)", dir.display());
+                bail!("{} is not a NotifyWizard store (no store.meta)", dir.display());
             }
             let keys = objstore::Keyring::from_env().context("loading master keys")?;
             let n = runtime()?.block_on(async move {
