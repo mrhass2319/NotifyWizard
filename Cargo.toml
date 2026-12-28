@@ -64,7 +64,7 @@ sha2 = "0.10"
 aes-gcm = "0.10"
 crypto_box = { version = "0.9", features = ["seal"] }
 argon2 = "0.5"
-totp-rs = { version = "5", features = ["gen_secret", "otpauth"] }
+totp-rs = { version = "6", features = ["gen_secret", "otpauth"] }
 openidconnect = { version = "4", default-features = false, features = ["reqwest", "rustls-tls"] }
 minijinja = { version = "2", default-features = false, features = ["builtins", "debug", "macros", "multi_template", "adjacent_loop_items", "speedups"] }
 ammonia = "4"
