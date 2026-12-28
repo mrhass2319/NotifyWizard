@@ -66,7 +66,7 @@ crypto_box = { version = "0.9", features = ["seal"] }
 argon2 = "0.5"
 totp-rs = { version = "5", features = ["gen_secret", "otpauth"] }
 openidconnect = { version = "4", default-features = false, features = ["reqwest", "rustls-tls"] }
-minijinja = { version = "2", default-features = false, features = ["builtins", "debug", "macros", "multi_template", "adjacent_loop_items", "speedups"] }
+minijinja = { version = "3", default-features = false, features = ["builtins", "debug", "macros", "multi_template", "adjacent_loop_items", "speedups"] }
 ammonia = "4"
 pulldown-cmark = { version = "0.12", default-features = false, features = ["html"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls-tls", "hostname"] }
