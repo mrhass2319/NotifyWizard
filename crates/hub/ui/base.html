@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{% block title %}{% endblock %} · {{ ws.name }} · Arr Apprise</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="layout">
+  <header class="sidebar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">◆</span>
+      <span class="brand-name">Arr Apprise</span>
+    </div>
+    {% if workspaces|length > 1 %}
+    <form method="post" action="/workspace/switch" class="ws-switch">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <label for="ws-select" class="sr-only">Workspace</label>
+      <select id="ws-select" name="workspace_id">
+        {% for w in workspaces %}<option value="{{ w.id }}"{% if w.id == ws.id %} selected{% endif %}>{{ w.name }} ({{ w.role }})</option>{% endfor %}
+      </select>
+      <button type="submit" class="btn btn-small">Switch</button>
+    </form>
+    {% else %}
+    <p class="ws-name">{{ ws.name }}</p>
+    {% endif %}
+    <nav aria-label="Main">
+      <ul class="nav">
+        {% set items = [
+          ("dashboard", "/", "Dashboard"),
+          ("connections", "/connections", "Connections"),
+          ("destinations", "/destinations", "Destinations"),
+          ("rules", "/rules", "Rules"),
+          ("templates", "/templates", "Templates"),
+          ("deliveries", "/deliveries", "Deliveries"),
+          ("audit", "/audit", "Audit"),
+          ("members", "/members", "Members"),
+          ("settings", "/settings", "Settings"),
+        ] %}
+        {% for key, href, label in items %}
+        {% if key != "settings" or is_admin %}
+        <li><a href="{{ href }}"{% if section == key %} aria-current="page" class="active"{% endif %}>{{ label }}</a></li>
+        {% endif %}
+        {% endfor %}
+      </ul>
+    </nav>
+    <div class="account">
+      <p class="account-name">{{ user.name }}<br><span class="muted small">{{ user.email }} · {{ role }}</span></p>
+      <form method="post" action="/logout">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <button type="submit" class="btn btn-small">Sign out</button>
+      </form>
+    </div>
+  </header>
+  <main id="main" class="content">
+    {% if flash %}
+    <div class="flash flash-{{ flash.kind }}" role="status">{{ flash.msg }}</div>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+</body>
+</html>

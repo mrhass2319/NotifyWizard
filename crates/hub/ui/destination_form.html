@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}{{ dest.name if dest.id else "Add destination" }}{% endblock %}
+{% block content %}
+{% import "macros.html" as m %}
+<div class="page-head">
+  <p><a href="/destinations">← Destinations</a></p>
+  <h1>{{ ("Edit " ~ dest.name) if dest.id else ("Add email destination" if dest.kind == "resend" else "Add Apprise destination") }}</h1>
+</div>
+{% if error %}<div class="flash flash-error" role="alert">{{ error }}</div>{% endif %}
+<div class="grid-2">
+<form method="post" action="{{ '/destinations/' ~ dest.id if dest.id else '/destinations' }}" class="card stack">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <input type="hidden" name="kind" value="{{ dest.kind }}">
+  <fieldset {% if not can_operate %}disabled{% endif %}>
+  <legend class="sr-only">Destination settings</legend>
+  <label for="name">Name</label>
+  <input id="name" name="name" required maxlength="100" value="{{ dest.name }}" placeholder="e.g. Family Discord">
+
+  {% if dest.kind == "resend" %}
+  {% if not resend_configured %}<div class="notice notice-warn">Set the Resend API key in <a href="/settings">Settings</a> before this destination can send.</div>{% endif %}
+  <label for="from">From</label>
+  <input id="from" name="from" required maxlength="320" value="{{ dest.from }}" placeholder="Arr Apprise &lt;alerts@yourdomain.com&gt;">
+  <p class="help">Must use a domain verified in your Resend account.</p>
+  <label for="to">Recipients</label>
+  <textarea id="to" name="to" rows="4" required>{{ dest.to }}</textarea>
+  <p class="help">One per line or comma-separated; up to 50.</p>
+  <label for="reply_to">Reply-to (optional)</label>
+  <input id="reply_to" name="reply_to" type="email" maxlength="320" value="{{ dest.reply_to }}">
+  {% else %}
+  <label for="url">Apprise URL</label>
+  {% if dest.redacted_url %}
+  <p class="small">Current: <code class="break">{{ dest.redacted_url }}</code></p>
+  {% endif %}
+  <input id="url" name="url" type="password" autocomplete="off" maxlength="2048" {% if not dest.id %}required{% endif %} placeholder="{{ '(unchanged — leave blank to keep)' if dest.id else 'e.g. discord://webhook_id/webhook_token' }}">
+  <p class="help">The URL contains credentials. It is stored encrypted and never shown again (only a redacted form).</p>
+  {% if dest.hosts %}<p class="small">Connects to: {% for h in dest.hosts %}<code>{{ h }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+  {% if not allow_private %}<p class="help">Self-hosted targets on private networks are blocked unless enabled in <a href="/settings">Settings</a>.</p>{% endif %}
+  {% endif %}
+
+  <div class="checks">
+    <label><input type="checkbox" name="enabled" value="1"{% if dest.enabled %} checked{% endif %}> Enabled</label>
+    <label><input type="checkbox" name="allow_sensitive" value="1"{% if dest.allow_sensitive %} checked{% endif %}> Show sensitive content (titles of adult or private media)</label>
+    <label><input type="checkbox" name="allow_remote_images" value="1"{% if dest.allow_remote_images %} checked{% endif %}> Allow remote images (posters) in HTML</label>
+  </div>
+  </fieldset>
+  {% if can_operate %}<button type="submit" class="btn btn-primary">Save destination</button>{% endif %}
+</form>
+<aside class="stack">
+  <section class="card">
+    <h2>Tips</h2>
+    <ul class="plain small">
+      <li>Use <a href="/destinations">Send test</a> after saving to verify delivery.</li>
+      <li>Rules decide which events reach this destination.</li>
+      <li>Sensitive events are redacted unless you allow sensitive content.</li>
+    </ul>
+  </section>
+  {% if dest.id and can_operate %}
+  <section class="card">
+    <h2>Danger zone</h2>
+    {{ m.post_button("/destinations/" ~ dest.id ~ "/delete", csrf, "Delete destination", "btn btn-danger-outline", "Rules pointing here will skip it. Delivery history is kept.") }}
+  </section>
+  {% endif %}
+</aside>
+</div>
+{% endblock %}

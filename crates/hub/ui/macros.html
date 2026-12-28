@@ -1,0 +1,33 @@
+{% macro csrf_field(token) %}<input type="hidden" name="_csrf" value="{{ token }}">{% endmacro %}
+
+{% macro badge(status, label=none) %}
+{%- set good = ["ok", "accepted", "delivered", "active", "success", "enabled", "yes"] -%}
+{%- set bad = ["error", "failed", "dead", "failure", "revoked", "no"] -%}
+{%- set warn = ["warn", "warning", "unknown", "sending", "pending", "stale"] -%}
+<span class="badge {% if status in good %}badge-good{% elif status in bad %}badge-bad{% elif status in warn %}badge-warn{% else %}badge-muted{% endif %}">{{ label if label else status }}</span>
+{%- endmacro %}
+
+{% macro post_button(action, token, label, cls="btn", confirm_text=none) %}
+<form method="post" action="{{ action }}" class="inline-form">
+  <input type="hidden" name="_csrf" value="{{ token }}">
+  {% if confirm_text %}
+  <details class="confirm">
+    <summary class="{{ cls }}">{{ label }}</summary>
+    <div class="confirm-body">
+      <p>{{ confirm_text }}</p>
+      <button type="submit" class="btn btn-danger">Yes, {{ label|lower }}</button>
+    </div>
+  </details>
+  {% else %}
+  <button type="submit" class="{{ cls }}">{{ label }}</button>
+  {% endif %}
+</form>
+{% endmacro %}
+
+{% macro empty(title, text, href=none, cta=none) %}
+<div class="empty">
+  <p class="empty-title">{{ title }}</p>
+  <p class="muted">{{ text }}</p>
+  {% if href %}<p><a class="btn btn-primary" href="{{ href }}">{{ cta }}</a></p>{% endif %}
+</div>
+{% endmacro %}

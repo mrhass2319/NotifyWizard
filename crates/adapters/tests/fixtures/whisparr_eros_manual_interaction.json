@@ -1,0 +1,49 @@
+{
+  "eventType": "ManualInteractionRequired",
+  "instanceName": "Radarr",
+  "applicationUrl": "https://radarr.example.org",
+  "movie": {
+    "id": 42,
+    "title": "Scene Title",
+    "year": 2024,
+    "releaseDate": "2024-05-14",
+    "folderPath": "/movies/Dune Part Two (2024)",
+    "tmdbId": 693134,
+    "imdbId": "tt15239678",
+    "overview": "...",
+    "genres": [
+      "Science Fiction"
+    ],
+    "images": [
+      {
+        "coverType": "poster",
+        "url": "/MediaCover/1/poster.jpg?lastWrite=1",
+        "remoteUrl": "https://image.tmdb.org/t/p/original/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg"
+      }
+    ],
+    "tags": [],
+    "originalLanguage": {
+      "id": 1,
+      "name": "English"
+    },
+    "stashId": "abc",
+    "itemType": "scene"
+  },
+  "downloadInfo": {
+    "quality": "Bluray-2160p",
+    "title": "Dune.Part.Two.2024",
+    "size": 68719476736
+  },
+  "downloadClient": "qBittorrent",
+  "downloadClientType": "qBittorrent",
+  "downloadId": "F00DBABE",
+  "downloadStatus": "Warning",
+  "downloadStatusMessages": [
+    {
+      "title": "x",
+      "messages": [
+        "/downloads/x: no files"
+      ]
+    }
+  ]
+}

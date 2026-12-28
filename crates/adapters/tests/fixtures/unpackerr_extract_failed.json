@@ -1,0 +1,25 @@
+{
+  "path": "/downloads/complete/Severance.S02E03.1080p",
+  "app": "sonarr",
+  "ids": {
+    "title": "Severance.S02E03.1080p.ATVP.WEB-DL",
+    "downloadId": "SABnzbd_nzo_abc123",
+    "reason": ""
+  },
+  "time": "2025-01-31T03:00:00Z",
+  "unpackerr_eventtype": "extractfailed",
+  "retries": 0,
+  "eventTitle": "",
+  "go": "go1.24.0",
+  "os": "linux",
+  "arch": "amd64",
+  "version": "0.14.5",
+  "revision": "",
+  "branch": "main",
+  "started": "2025-01-30T00:00:00Z",
+  "data": {
+    "error": "crc error in /downloads/x.rar",
+    "start": "2025-01-31T02:59:00Z",
+    "elapsed": "3s"
+  }
+}

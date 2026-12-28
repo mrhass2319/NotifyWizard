@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}Destinations{% endblock %}
+{% block content %}
+{% import "macros.html" as m %}
+<div class="page-head">
+  <h1>Destinations</h1>
+  <p class="muted">Where notifications go: any supported Apprise service URL, or email through Resend.</p>
+  {% if can_operate %}
+  <p class="actions">
+    <a class="btn btn-primary" href="/destinations/new?kind=apprise">Add Apprise destination</a>
+    <a class="btn" href="/destinations/new?kind=resend">Add email (Resend)</a>
+  </p>
+  {% endif %}
+</div>
+{% if not resend_configured %}<p class="muted small">Email via Resend needs an API key in <a href="/settings">Settings</a>.</p>{% endif %}
+
+{% if destinations %}
+<div class="table-wrap card">
+<table>
+  <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Target</th><th scope="col">Options</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+  <tbody>
+  {% for d in destinations %}
+  <tr>
+    <td><a href="/destinations/{{ d.id }}">{{ d.name }}</a></td>
+    <td>{{ "Email (Resend)" if d.kind == "resend" else d.service }}</td>
+    <td class="mono small break">{{ d.summary }}</td>
+    <td class="small">{% if d.allow_sensitive %}<span class="tag">sensitive content</span>{% endif %}{% if d.allow_remote_images %}<span class="tag">remote images</span>{% endif %}</td>
+    <td>{{ m.badge("enabled" if d.enabled else "disabled") }}</td>
+    <td class="actions-cell">
+      {% if can_operate %}
+      <form method="post" action="/destinations/{{ d.id }}/test" class="inline-form">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <label class="sr-only" for="test-app-{{ loop.index }}">Sample app</label>
+        <select id="test-app-{{ loop.index }}" name="app" class="select-small">{% for a in apps %}<option value="{{ a.slug }}">{{ a.name }}</option>{% endfor %}</select>
+        <button type="submit" class="btn btn-small">Send test</button>
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+{{ m.empty("No destinations yet", "Add a Discord, Telegram, ntfy, Gotify, Pushover, Slack… URL or an email recipient list.", "/destinations/new" if can_operate else none, "Add destination") }}
+{% endif %}
+
+<section class="card">
+  <details>
+    <summary><h2 class="inline">Supported Apprise services ({{ services|length }})</h2></summary>
+    <div class="table-wrap">
+    <table>
+      <thead><tr><th scope="col">Service</th><th scope="col">Schemes</th><th scope="col">Format</th><th scope="col">Example</th></tr></thead>
+      <tbody>
+      {% for s in services %}
+      <tr>
+        <td><a href="{{ s.docs }}" rel="noreferrer noopener" target="_blank">{{ s.name }}</a></td>
+        <td class="mono small">{{ s.schemas }}</td>
+        <td class="small">{{ "HTML" if s.html else ("Markdown" if s.markdown else "Text") }}</td>
+        <td class="mono small break">{{ s.example }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </details>
+</section>
+{% endblock %}

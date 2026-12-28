@@ -1,0 +1,7 @@
+{% extends "public_base.html" %}
+{% block title %}Signing in{% endblock %}
+{% block head %}<meta http-equiv="refresh" content="0; url={{ to }}">{% endblock %}
+{% block content %}
+<h1>Signing you in…</h1>
+<p><a class="btn btn-primary" href="{{ to }}">Continue</a></p>
+{% endblock %}

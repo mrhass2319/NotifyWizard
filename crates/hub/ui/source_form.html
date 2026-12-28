@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% block title %}{{ source.name if source.id else "Add source" }}{% endblock %}
+{% block content %}
+{% import "macros.html" as m %}
+<div class="page-head">
+  <p><a href="/connections">← Connections</a></p>
+  <h1>{{ ("Edit " ~ source.name) if source.id else "Add source" }}</h1>
+</div>
+{% if error %}<div class="flash flash-error" role="alert">{{ error }}</div>{% endif %}
+
+{% if not source.id %}
+<form method="get" action="/connections/sources/new" class="card form-row">
+  <div class="field">
+    <label for="app-pick">Application</label>
+    <select id="app-pick" name="app">
+      <optgroup label="Core">{% for a in apps.core %}<option value="{{ a.slug }}"{% if a.slug == source.app %} selected{% endif %}>{{ a.name }}</option>{% endfor %}</optgroup>
+      <optgroup label="Phase 2">{% for a in apps.phase2 %}<option value="{{ a.slug }}"{% if a.slug == source.app %} selected{% endif %}>{{ a.name }}</option>{% endfor %}</optgroup>
+    </select>
+    <p class="help">Pick the app first to see its capabilities and setup steps.</p>
+  </div>
+  <button type="submit" class="btn">Show setup for this app</button>
+</form>
+{% endif %}
+
+<div class="grid-2">
+<form method="post" action="{{ '/connections/sources/' ~ source.id if source.id else '/connections/sources' }}" class="card stack">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <fieldset {% if not can_operate %}disabled{% endif %}>
+  <legend class="sr-only">Source settings</legend>
+  <label for="app">Application</label>
+  <select id="app" name="app" required>
+    <optgroup label="Core">{% for a in apps.core %}<option value="{{ a.slug }}"{% if a.slug == source.app %} selected{% endif %}>{{ a.name }}</option>{% endfor %}</optgroup>
+    <optgroup label="Phase 2">{% for a in apps.phase2 %}<option value="{{ a.slug }}"{% if a.slug == source.app %} selected{% endif %}>{{ a.name }}</option>{% endfor %}</optgroup>
+  </select>
+
+  <label for="name">Name</label>
+  <input id="name" name="name" required maxlength="80" value="{{ source.name }}" placeholder="e.g. Sonarr 4K">
+
+  <label for="connector_id">Connector</label>
+  <select id="connector_id" name="connector_id" required>
+    {% for c in connectors %}<option value="{{ c.id }}"{% if c.id == source.connector_id %} selected{% endif %}>{{ c.name }}{% if c.hostname %} ({{ c.hostname }}){% endif %}</option>{% endfor %}
+  </select>
+  <p class="help">Secrets are encrypted to this connector's key. Changing the connector requires re-entering all secrets.</p>
+
+  <label for="base_url">Base URL (as reachable from the connector)</label>
+  <input id="base_url" name="base_url" type="url" required maxlength="500" value="{{ source.base_url }}" placeholder="http://sonarr:8989">
+  <p class="help">Include any URL base, e.g. <code>http://192.168.1.10:8989/sonarr</code>.</p>
+
+  <div class="checks">
+    <label><input type="checkbox" name="enabled" value="1"{% if source.enabled %} checked{% endif %}> Enabled</label>
+    <label><input type="checkbox" name="webhook_enabled" value="1"{% if source.webhook_enabled %} checked{% endif %}> Receive webhooks</label>
+    <label><input type="checkbox" name="poll_enabled" value="1"{% if source.poll_enabled %} checked{% endif %}> Poll the API (health, queue, history)</label>
+    <label><input type="checkbox" name="apprise_ingest_enabled" value="1"{% if source.apprise_ingest_enabled %} checked{% endif %}> Accept Apprise-compatible notifications</label>
+  </div>
+
+  <label for="poll_interval_secs">Poll interval (seconds)</label>
+  <input id="poll_interval_secs" name="poll_interval_secs" type="number" min="{{ min_poll }}" max="86400" value="{{ source.poll_interval_secs }}">
+  <p class="help">Minimum {{ min_poll }} seconds.</p>
+
+  <label class="check-warn"><input type="checkbox" name="tls_insecure" value="1"{% if source.tls_insecure %} checked{% endif %}> Skip TLS certificate verification</label>
+  <p class="help warn-text">Only for self-signed certificates on a trusted LAN. Anyone able to intercept that traffic could read the API key.</p>
+
+  <h2>Secrets</h2>
+  <p class="help">Secrets are sealed to the connector's public key the moment the hub receives them; the hub never stores them readable and never shows them again.
+  Leave all secret fields blank to keep the current ones. If you change any secret, re-enter every secret you want to keep (or tick "drop the others").</p>
+  {% if source.id %}
+  <p class="small">Currently stored:
+    {{ m.badge("yes" if source.flags.api_key else "muted", "API key " ~ ("set" if source.flags.api_key else "not set")) }}
+    {{ m.badge("yes" if source.flags.webhook else "muted", "webhook credentials " ~ ("set" if source.flags.webhook else "not set")) }}
+    {{ m.badge("yes" if source.flags.ingest else "muted", "ingest key " ~ ("set" if source.flags.ingest else "not set")) }}
+  </p>
+  {% endif %}
+
+  <label for="api_key">API key</label>
+  <input id="api_key" name="api_key" type="password" autocomplete="off" maxlength="512" placeholder="{{ '(unchanged)' if source.flags.api_key else '' }}">
+  <p class="help">Used read-only for polling. In *Arr apps: Settings → General → Security → API Key.</p>
+
+  <fieldset class="sub">
+    <legend>Webhook credentials</legend>
+    <label><input type="checkbox" name="generate_webhook" value="1"> Generate a new username and password</label>
+    <div class="grid-2 tight">
+      <div><label for="webhook_username">Username</label><input id="webhook_username" name="webhook_username" autocomplete="off" maxlength="128"></div>
+      <div><label for="webhook_password">Password</label><input id="webhook_password" name="webhook_password" type="password" autocomplete="off" maxlength="256"></div>
+    </div>
+  </fieldset>
+
+  <fieldset class="sub">
+    <legend>Apprise ingest key</legend>
+    <label><input type="checkbox" name="generate_ingest" value="1"> Generate a new ingest key</label>
+    <label for="ingest_key">Or enter one</label>
+    <input id="ingest_key" name="ingest_key" type="password" autocomplete="off" maxlength="128">
+  </fieldset>
+
+  {% if source.id %}
+  <label><input type="checkbox" name="drop_missing" value="1"> Drop secrets I don't re-enter</label>
+  {% endif %}
+  </fieldset>
+  {% if can_operate %}<button type="submit" class="btn btn-primary">Save source</button>{% endif %}
+</form>
+
+<aside class="stack">
+  <section class="card">
+    <h2>Setup in {{ app_name or "the application" }}</h2>
+    {% if steps %}
+    <ol class="steps">{% for s in steps %}<li>{{ s }}</li>{% endfor %}</ol>
+    {% else %}<p class="muted">Choose an application to see setup steps.</p>{% endif %}
+    {% if source.id %}<p class="small">Source id: <code>{{ source.id }}</code></p>{% endif %}
+  </section>
+  {% if caps %}
+  <section class="card">
+    <h2>Capabilities</h2>
+    <ul class="plain">
+      <li>Webhook: {{ m.badge("yes" if caps.webhook else "muted", "supported" if caps.webhook else "not supported") }}</li>
+      <li>Polling: {{ m.badge("yes" if caps.poll else "muted", "supported" if caps.poll else "not supported") }}</li>
+      <li>Apprise ingest: {{ m.badge("yes" if caps.ingest else "muted", "supported" if caps.ingest else "not supported") }}</li>
+    </ul>
+    {% if caps.events %}<details><summary>Event kinds ({{ caps.events|length }})</summary><p class="small">{{ caps.events|join(", ") }}</p></details>{% endif %}
+  </section>
+  {% endif %}
+  {% if source.id and can_operate %}
+  <section class="card">
+    <h2>Danger zone</h2>
+    {{ m.post_button("/connections/sources/" ~ source.id ~ "/delete", csrf, "Delete source", "btn btn-danger-outline", "This removes the source from the connector. Past events and deliveries remain in the log.") }}
+  </section>
+  {% endif %}
+</aside>
+</div>
+{% endblock %}

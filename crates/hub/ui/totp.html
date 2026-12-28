@@ -1,0 +1,24 @@
+{% extends "public_base.html" %}
+{% block title %}Two-factor authentication{% endblock %}
+{% block content %}
+{% if enroll %}
+<h1>Set up two-factor authentication</h1>
+<p>Two-factor authentication is required. Add this account to an authenticator app (e.g. Aegis, 1Password, Google Authenticator), then enter the 6-digit code it shows.</p>
+<label for="secret">Setup key (base32)</label>
+<input id="secret" type="text" readonly value="{{ enroll.secret }}" class="mono">
+<details>
+  <summary>Show otpauth:// link</summary>
+  <p class="mono break small">{{ enroll.url }}</p>
+</details>
+{% else %}
+<h1>Enter your code</h1>
+<p>Open your authenticator app and enter the current 6-digit code.</p>
+{% endif %}
+<form method="post" action="/login/totp" class="stack">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <label for="code">Authentication code</label>
+  <input id="code" name="code" inputmode="numeric" pattern="[0-9 ]{6,7}" autocomplete="one-time-code" required autofocus>
+  <button type="submit" class="btn btn-primary btn-block">Verify</button>
+</form>
+<p class="small"><a href="/login">Start over</a></p>
+{% endblock %}

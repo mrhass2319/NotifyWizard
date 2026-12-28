@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Rules{% endblock %}
+{% block content %}
+{% import "macros.html" as m %}
+<div class="page-head">
+  <h1>Rules</h1>
+  <p class="muted">Rules route events to destinations. Each event is delivered at most once per destination; when several rules match, the first (alphabetically) picks the template.</p>
+  {% if can_operate %}<p class="actions"><a class="btn btn-primary" href="/rules/new">Add rule</a></p>{% endif %}
+</div>
+{% if rules %}
+<div class="table-wrap card">
+<table>
+  <thead><tr><th scope="col">Name</th><th scope="col">Matches</th><th scope="col">Min severity</th><th scope="col">Destinations</th><th scope="col">Template</th><th scope="col">Status</th></tr></thead>
+  <tbody>
+  {% for r in rules %}
+  <tr>
+    <td><a href="/rules/{{ r.id }}">{{ r.name }}</a></td>
+    <td class="small">
+      Sources: {{ r.sources|join(", ") if r.sources else "all" }}<br>
+      Apps: {{ r.apps|join(", ") if r.apps else "all" }}<br>
+      Events: {{ r.kinds|join(", ") if r.kinds else "all" }}
+    </td>
+    <td>{{ m.badge(r.min_severity) }}</td>
+    <td class="small">{{ r.destinations|join(", ") }}</td>
+    <td class="small">{{ r.template }}</td>
+    <td>{{ m.badge("enabled" if r.enabled else "disabled") }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+{{ m.empty("No rules yet", "Without rules no notifications are sent. Create one that sends everything (or just failures) to a destination.", "/rules/new" if can_operate else none, "Add rule") }}
+{% endif %}
+{% endblock %}

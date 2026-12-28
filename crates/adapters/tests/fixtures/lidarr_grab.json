@@ -1,0 +1,58 @@
+{
+  "eventType": "Grab",
+  "instanceName": "Lidarr",
+  "applicationUrl": "",
+  "artist": {
+    "id": 5,
+    "name": "Radiohead",
+    "disambiguation": "",
+    "path": "/music/Radiohead",
+    "mbId": "a74b1b7f-71a5-4011-9441-d0b5e4122711",
+    "type": "Group",
+    "overview": "",
+    "genres": [
+      "Rock"
+    ],
+    "images": [
+      {
+        "coverType": "poster",
+        "url": "/MediaCover/1/poster.jpg?lastWrite=1",
+        "remoteUrl": "https://assets.fanart.tv/fanart/music/a74b/artistthumb/r.jpg"
+      }
+    ],
+    "tags": []
+  },
+  "albums": [
+    {
+      "id": 88,
+      "mbId": "b1392450-e666-3926-a536-22c65f834433",
+      "title": "OK Computer",
+      "disambiguation": "",
+      "overview": "",
+      "albumType": "Album",
+      "secondaryAlbumTypes": [],
+      "releaseDate": "1997-05-21T00:00:00Z",
+      "genres": [],
+      "images": [
+        {
+          "coverType": "cover",
+          "url": "/MediaCover/1/cover.jpg?lastWrite=1",
+          "remoteUrl": "https://coverartarchive.org/release/x/front.jpg"
+        }
+      ]
+    }
+  ],
+  "release": {
+    "quality": "FLAC",
+    "qualityVersion": 1,
+    "releaseGroup": null,
+    "releaseTitle": "Radiohead - OK Computer (1997) [FLAC]",
+    "indexer": "Redacted",
+    "size": 456789012,
+    "customFormatScore": 0,
+    "customFormats": []
+  },
+  "downloadClient": "Deluge",
+  "downloadClientType": "Deluge",
+  "downloadId": "DEADBEEF01"
+}

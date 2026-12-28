@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Members{% endblock %}
+{% block content %}
+{% import "macros.html" as m %}
+<div class="page-head">
+  <h1>Members</h1>
+  <p class="muted">Viewers can read everything; operators manage sources, destinations, rules, templates, tests and replays; admins also manage members, settings and connectors.</p>
+</div>
+<div class="table-wrap card">
+<table>
+  <thead><tr><th scope="col">Member</th><th scope="col">Sign-in</th><th scope="col">Role</th>{% if is_admin %}<th scope="col"><span class="sr-only">Actions</span></th>{% endif %}</tr></thead>
+  <tbody>
+  {% for mb in members %}
+  <tr>
+    <td>{{ mb.name }}{% if mb.is_self %} <span class="tag">you</span>{% endif %}<br><span class="muted small">{{ mb.email }}</span></td>
+    <td class="small">{% if mb.oidc %}<span class="tag">SSO</span>{% endif %}{% if mb.totp %}<span class="tag">password + TOTP</span>{% endif %}</td>
+    <td>
+      {% if is_admin %}
+      <form method="post" action="/members/{{ mb.user_id }}/role" class="inline-form">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <label class="sr-only" for="role-{{ loop.index }}">Role for {{ mb.email }}</label>
+        <select id="role-{{ loop.index }}" name="role" class="select-small">{% for r in roles %}<option value="{{ r }}"{% if r == mb.role %} selected{% endif %}>{{ r }}</option>{% endfor %}</select>
+        <button type="submit" class="btn btn-small">Update</button>
+      </form>
+      {% else %}{{ mb.role }}{% endif %}
+    </td>
+    {% if is_admin %}<td>{{ m.post_button("/members/" ~ mb.user_id ~ "/remove", csrf, "Remove", "btn btn-small btn-danger-outline", "They lose access to this workspace immediately.") }}</td>{% endif %}
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if is_admin %}
+<section class="card">
+  <h2>Invite someone</h2>
+  <form method="post" action="/members/invite" class="form-row">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" required maxlength="320"></div>
+    <div class="field"><label for="role">Role</label>
+      <select id="role" name="role">{% for r in roles %}<option value="{{ r }}"{% if r == "viewer" %} selected{% endif %}>{{ r }}</option>{% endfor %}</select></div>
+    <button type="submit" class="btn btn-primary">Create invite link</button>
+  </form>
+  <p class="help">The link is shown once and expires after 72 hours. With single sign-on, the identity provider must report this exact, verified email.</p>
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,268 @@
+{
+  "eventType": "Download",
+  "instanceName": "Lidarr",
+  "applicationUrl": "",
+  "artist": {
+    "id": 5,
+    "name": "Radiohead",
+    "disambiguation": "",
+    "path": "/music/Radiohead",
+    "mbId": "a74b1b7f-71a5-4011-9441-d0b5e4122711",
+    "type": "Group",
+    "overview": "",
+    "genres": [
+      "Rock"
+    ],
+    "images": [
+      {
+        "coverType": "poster",
+        "url": "/MediaCover/1/poster.jpg?lastWrite=1",
+        "remoteUrl": "https://assets.fanart.tv/fanart/music/a74b/artistthumb/r.jpg"
+      }
+    ],
+    "tags": []
+  },
+  "album": {
+    "id": 88,
+    "mbId": "b1392450-e666-3926-a536-22c65f834433",
+    "title": "OK Computer",
+    "disambiguation": "",
+    "overview": "",
+    "albumType": "Album",
+    "secondaryAlbumTypes": [],
+    "releaseDate": "1997-05-21T00:00:00Z",
+    "genres": [],
+    "images": [
+      {
+        "coverType": "cover",
+        "url": "/MediaCover/1/cover.jpg?lastWrite=1",
+        "remoteUrl": "https://coverartarchive.org/release/x/front.jpg"
+      }
+    ]
+  },
+  "tracks": [
+    {
+      "id": 1001,
+      "title": "Track 1",
+      "trackNumber": "1",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null
+    },
+    {
+      "id": 1002,
+      "title": "Track 2",
+      "trackNumber": "2",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null
+    },
+    {
+      "id": 1003,
+      "title": "Track 3",
+      "trackNumber": "3",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null
+    },
+    {
+      "id": 1004,
+      "title": "Track 4",
+      "trackNumber": "4",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null
+    },
+    {
+      "id": 1005,
+      "title": "Track 5",
+      "trackNumber": "5",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null
+    },
+    {
+      "id": 1006,
+      "title": "Track 6",
+      "trackNumber": "6",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null
+    },
+    {
+      "id": 1007,
+      "title": "Track 7",
+      "trackNumber": "7",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null
+    },
+    {
+      "id": 1008,
+      "title": "Track 8",
+      "trackNumber": "8",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null
+    },
+    {
+      "id": 1009,
+      "title": "Track 9",
+      "trackNumber": "9",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null
+    },
+    {
+      "id": 1010,
+      "title": "Track 10",
+      "trackNumber": "10",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null
+    },
+    {
+      "id": 1011,
+      "title": "Track 11",
+      "trackNumber": "11",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null
+    },
+    {
+      "id": 1012,
+      "title": "Track 12",
+      "trackNumber": "12",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null
+    }
+  ],
+  "trackFiles": [
+    {
+      "id": 2001,
+      "path": "/music/Radiohead/OK Computer/01.flac",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null,
+      "sceneName": null,
+      "size": 38000000,
+      "dateAdded": "2024-03-01T00:00:00Z"
+    },
+    {
+      "id": 2002,
+      "path": "/music/Radiohead/OK Computer/02.flac",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null,
+      "sceneName": null,
+      "size": 38000000,
+      "dateAdded": "2024-03-01T00:00:00Z"
+    },
+    {
+      "id": 2003,
+      "path": "/music/Radiohead/OK Computer/03.flac",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null,
+      "sceneName": null,
+      "size": 38000000,
+      "dateAdded": "2024-03-01T00:00:00Z"
+    },
+    {
+      "id": 2004,
+      "path": "/music/Radiohead/OK Computer/04.flac",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null,
+      "sceneName": null,
+      "size": 38000000,
+      "dateAdded": "2024-03-01T00:00:00Z"
+    },
+    {
+      "id": 2005,
+      "path": "/music/Radiohead/OK Computer/05.flac",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null,
+      "sceneName": null,
+      "size": 38000000,
+      "dateAdded": "2024-03-01T00:00:00Z"
+    },
+    {
+      "id": 2006,
+      "path": "/music/Radiohead/OK Computer/06.flac",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null,
+      "sceneName": null,
+      "size": 38000000,
+      "dateAdded": "2024-03-01T00:00:00Z"
+    },
+    {
+      "id": 2007,
+      "path": "/music/Radiohead/OK Computer/07.flac",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null,
+      "sceneName": null,
+      "size": 38000000,
+      "dateAdded": "2024-03-01T00:00:00Z"
+    },
+    {
+      "id": 2008,
+      "path": "/music/Radiohead/OK Computer/08.flac",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null,
+      "sceneName": null,
+      "size": 38000000,
+      "dateAdded": "2024-03-01T00:00:00Z"
+    },
+    {
+      "id": 2009,
+      "path": "/music/Radiohead/OK Computer/09.flac",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null,
+      "sceneName": null,
+      "size": 38000000,
+      "dateAdded": "2024-03-01T00:00:00Z"
+    },
+    {
+      "id": 2010,
+      "path": "/music/Radiohead/OK Computer/10.flac",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null,
+      "sceneName": null,
+      "size": 38000000,
+      "dateAdded": "2024-03-01T00:00:00Z"
+    },
+    {
+      "id": 2011,
+      "path": "/music/Radiohead/OK Computer/11.flac",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null,
+      "sceneName": null,
+      "size": 38000000,
+      "dateAdded": "2024-03-01T00:00:00Z"
+    },
+    {
+      "id": 2012,
+      "path": "/music/Radiohead/OK Computer/12.flac",
+      "quality": "FLAC",
+      "qualityVersion": 1,
+      "releaseGroup": null,
+      "sceneName": null,
+      "size": 38000000,
+      "dateAdded": "2024-03-01T00:00:00Z"
+    }
+  ],
+  "deletedFiles": [],
+  "isUpgrade": false,
+  "downloadClient": "Deluge",
+  "downloadClientType": "Deluge",
+  "downloadId": "DEADBEEF01"
+}

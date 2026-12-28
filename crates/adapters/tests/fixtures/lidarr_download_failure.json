@@ -1,0 +1,11 @@
+{
+  "eventType": "DownloadFailure",
+  "instanceName": "Lidarr",
+  "applicationUrl": "",
+  "quality": "FLAC",
+  "qualityVersion": 1,
+  "releaseTitle": "Radiohead - OK Computer (1997) [FLAC]",
+  "downloadClient": "Deluge",
+  "downloadClientType": "Deluge",
+  "downloadId": "DEADBEEF01"
+}

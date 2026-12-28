@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Delivery{% endblock %}
+{% block content %}
+{% import "macros.html" as m %}
+<div class="page-head">
+  <p><a href="/deliveries?day={{ d.day }}">← Deliveries</a></p>
+  <h1>Delivery {{ m.badge(d.status) }}</h1>
+  <p class="mono small muted">{{ d.id }}</p>
+</div>
+<div class="grid-2">
+  <section class="card">
+    <h2>Attempt</h2>
+    <dl class="kv">
+      <dt>Destination</dt><dd>{% if destination %}<a href="/destinations/{{ destination.id }}">{{ destination.name }}</a> ({{ destination.kind }}){% else %}(deleted){% endif %}</dd>
+      <dt>Rule</dt><dd>{% if rule %}<a href="/rules/{{ rule.id }}">{{ rule.name }}</a>{% else %}(deleted){% endif %}</dd>
+      <dt>Attempts</dt><dd>{{ d.attempts }}{% if d.replays %} (replayed {{ d.replays }}×){% endif %}</dd>
+      <dt>Created</dt><dd>{{ d.created_at|dt }}</dd>
+      <dt>Updated</dt><dd>{{ d.updated_at|dt }}</dd>
+      {% if d.status in ["pending", "failed"] %}<dt>Next attempt</dt><dd>{{ d.next_attempt_at|dt }}</dd>{% endif %}
+      {% if d.provider_id %}<dt>Provider id</dt><dd class="mono small">{{ d.provider_id }}</dd>{% endif %}
+      {% if d.last_error %}<dt>Last error</dt><dd class="error-text">{{ d.last_error }}</dd>{% endif %}
+    </dl>
+    {% if d.replayable and can_operate %}
+    <form method="post" action="/deliveries/{{ d.day }}/{{ d.id }}/replay">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <button type="submit" class="btn btn-primary">Replay delivery</button>
+      <p class="help">{% if d.status == "unknown" %}The previous attempt may have been delivered; replaying could send a duplicate.{% else %}Queues a fresh attempt.{% endif %}</p>
+    </form>
+    {% endif %}
+  </section>
+  <section class="card">
+    <h2>Event</h2>
+    {% if event %}
+    <dl class="kv">
+      <dt>Title</dt><dd>{{ event.title }}</dd>
+      <dt>Summary</dt><dd>{{ event.summary }}</dd>
+      <dt>App</dt><dd>{{ event.app }}</dd>
+      <dt>Kind</dt><dd>{{ event.kind }}</dd>
+      <dt>Severity</dt><dd>{{ m.badge(event.severity) }}</dd>
+      <dt>Origin</dt><dd>{{ event.origin }}</dd>
+      <dt>Occurred</dt><dd>{{ event.occurred_at|dt }}</dd>
+      <dt>Received</dt><dd>{{ event.received_at|dt }}</dd>
+      {% if event.sensitive %}<dt>Sensitive</dt><dd>{{ m.badge("warn", "yes") }}</dd>{% endif %}
+    </dl>
+    <details><summary>Fields</summary><pre class="code">{{ event.fields }}</pre></details>
+    {% else %}<p class="muted">The event is no longer stored.</p>{% endif %}
+  </section>
+</div>
+<section class="card">
+  <h2>Provider events</h2>
+  {% if events %}
+  <ul class="timeline">{% for e in events %}<li><span class="nowrap muted small">{{ e.at|dt }}</span> {{ e.msg }}</li>{% endfor %}</ul>
+  {% else %}<p class="muted">No provider events recorded.</p>{% endif %}
+</section>
+{% endblock %}

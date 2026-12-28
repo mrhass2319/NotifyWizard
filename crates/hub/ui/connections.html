@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}Connections{% endblock %}
+{% block content %}
+{% import "macros.html" as m %}
+<div class="page-head">
+  <h1>Connections</h1>
+  <p class="muted">Connect your applications. Private apps are reached only through a connector running on your network; it makes outbound HTTPS calls to this hub and never accepts inbound traffic from the internet.</p>
+</div>
+
+<section class="card">
+  <div class="card-head">
+    <h2>Connectors</h2>
+  </div>
+  {% if connectors %}
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">Name</th><th scope="col">Host</th><th scope="col">Version</th><th scope="col">Last seen</th><th scope="col">Sources</th><th scope="col">Status</th>{% if is_admin %}<th scope="col"><span class="sr-only">Actions</span></th>{% endif %}</tr></thead>
+    <tbody>
+    {% for c in connectors %}
+    <tr>
+      <td>{{ c.name }}</td>
+      <td class="mono small">{{ c.hostname or "—" }}</td>
+      <td>{{ c.version }}</td>
+      <td class="nowrap">{{ c.last_seen|dt if c.last_seen else "never" }}</td>
+      <td>{{ c.sources }}</td>
+      <td>{% if c.revoked %}{{ m.badge("revoked") }}{% else %}{{ m.badge("active") }}{% endif %}</td>
+      {% if is_admin %}<td>{% if not c.revoked %}{{ m.post_button("/connections/connectors/" ~ c.id ~ "/revoke", csrf, "Revoke", "btn btn-small btn-danger-outline", "The connector immediately loses access. Its sources stop receiving events until moved to another connector.") }}{% endif %}</td>{% endif %}
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  {{ m.empty("No connectors yet", "Create an enrollment token below and start the connector on the machine that can reach your apps.") }}
+  {% endif %}
+  {% if is_admin %}
+  <details class="expander">
+    <summary>Add a connector</summary>
+    <form method="post" action="/connections/enroll" class="form-row">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <div class="field">
+        <label for="cname">Connector name</label>
+        <input id="cname" name="name" required maxlength="80" placeholder="e.g. home-server">
+        <p class="help">Generates a single-use enrollment token valid for 1 hour and shows the connector configuration.</p>
+      </div>
+      <button type="submit" class="btn btn-primary">Create enrollment token</button>
+    </form>
+  </details>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <h2>Sources</h2>
+    {% if can_operate and connectors %}<a class="btn btn-primary" href="/connections/sources/new">Add source</a>{% endif %}
+  </div>
+  {% if sources %}
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">Name</th><th scope="col">App</th><th scope="col">Connector</th><th scope="col">Status</th><th scope="col">Version</th><th scope="col">Last OK</th><th scope="col">Inputs</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+    <tbody>
+    {% for s in sources %}
+    <tr>
+      <td><a href="/connections/sources/{{ s.id }}">{{ s.name }}</a></td>
+      <td>{{ s.app }}</td>
+      <td>{{ s.connector }}</td>
+      <td>
+        {% if not s.enabled %}{{ m.badge("disabled") }}
+        {% elif s.reachable is none %}{{ m.badge("unknown", "no report yet") }}
+        {% elif s.reachable and not s.last_error %}{{ m.badge("ok") }}
+        {% elif s.reachable %}{{ m.badge("warn", "degraded") }}
+        {% else %}{{ m.badge("error", "unreachable") }}{% endif %}
+        {% if s.last_error %}<br><span class="small error-text">{{ s.last_error }}</span>{% endif %}
+      </td>
+      <td>{{ s.version or "—" }}</td>
+      <td class="nowrap">{{ s.last_ok|dt if s.last_ok else "never" }}</td>
+      <td class="small">
+        {% if s.webhook %}<span class="tag">webhook</span>{% endif %}
+        {% if s.poll %}<span class="tag">poll</span>{% endif %}
+        {% if s.ingest %}<span class="tag">apprise ingest</span>{% endif %}
+      </td>
+      <td><a class="btn btn-small" href="/connections/sources/{{ s.id }}">{{ "Edit" if can_operate else "View" }}</a></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% elif connectors %}
+  {{ m.empty("No sources yet", "Add Sonarr, Radarr, Lidarr, Prowlarr, Whisparr or a Phase 2 app.", "/connections/sources/new" if can_operate else none, "Add source") }}
+  {% else %}
+  {{ m.empty("Enroll a connector first", "Sources are attached to a connector, which reaches the application on your network.") }}
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Supported applications</h2>
+  <p class="muted small">What each adapter can do. Readarr is not supported (archived upstream); use BookOrbit or Audiobookshelf for books.</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">Application</th><th scope="col">Group</th><th scope="col">Webhook</th><th scope="col">Polling</th><th scope="col">Apprise ingest</th><th scope="col">Events</th></tr></thead>
+    <tbody>
+    {% for a in app_caps %}
+    <tr>
+      <td>{{ a.name }}</td>
+      <td>{{ "Core" if a.core else "Phase 2" }}</td>
+      <td>{{ m.badge("yes" if a.caps.webhook else "muted", "yes" if a.caps.webhook else "no") }}</td>
+      <td>{{ m.badge("yes" if a.caps.poll else "muted", "yes" if a.caps.poll else "no") }}</td>
+      <td>{{ m.badge("yes" if a.caps.ingest else "muted", "yes" if a.caps.ingest else "no") }}</td>
+      <td class="small">{% if a.caps.events %}<details><summary>{{ a.caps.events|length }} kinds</summary>{{ a.caps.events|join(", ") }}</details>{% else %}—{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endblock %}

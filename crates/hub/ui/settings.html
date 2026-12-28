@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Workspace settings</h1>
+</div>
+{% if error %}<div class="flash flash-error" role="alert">{{ error }}</div>{% endif %}
+<form method="post" action="/settings" class="stack">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <section class="card stack">
+    <h2>General</h2>
+    <label for="brand">Brand name</label>
+    <input id="brand" name="brand" required maxlength="80" value="{{ s.brand }}">
+    <p class="help">Shown in notification headers and email layout.</p>
+    <label for="send_quota_per_hour">Send quota per hour</label>
+    <input id="send_quota_per_hour" name="send_quota_per_hour" type="number" min="1" max="100000" value="{{ s.send_quota_per_hour }}">
+    <p class="help">Deliveries beyond this are deferred, protecting your providers from floods.</p>
+  </section>
+
+  <section class="card stack">
+    <h2>Email (Resend)</h2>
+    <label for="resend_api_key">API key {% if s.has_resend_key %}<span class="badge badge-good">set</span>{% else %}<span class="badge badge-muted">not set</span>{% endif %}</label>
+    <input id="resend_api_key" name="resend_api_key" type="password" autocomplete="off" maxlength="256" placeholder="{{ '(unchanged — leave blank to keep)' if s.has_resend_key else 're_…' }}">
+    {% if s.has_resend_key %}<label><input type="checkbox" name="clear_resend_key" value="1"> Remove the stored API key</label>{% endif %}
+    <p class="help">Use a sending-only key. Stored encrypted; never displayed.</p>
+    <label for="resend_webhook_secret">Webhook signing secret {% if s.has_webhook_secret %}<span class="badge badge-good">set</span>{% else %}<span class="badge badge-muted">not set</span>{% endif %}</label>
+    <input id="resend_webhook_secret" name="resend_webhook_secret" type="password" autocomplete="off" maxlength="256" placeholder="{{ '(unchanged — leave blank to keep)' if s.has_webhook_secret else 'whsec_…' }}">
+    {% if s.has_webhook_secret %}<label><input type="checkbox" name="clear_webhook_secret" value="1"> Remove the stored webhook secret</label>{% endif %}
+    <p class="help">In Resend → Webhooks, add endpoint <code class="break">{{ webhook_url }}</code> with events delivered, bounced, failed, complained, suppressed and delivery delayed.</p>
+  </section>
+
+  <section class="card stack">
+    <h2>Self-hosted targets</h2>
+    <label class="check-warn"><input type="checkbox" name="allow_private_targets" value="1"{% if s.allow_private_targets %} checked{% endif %}> Allow destinations on private networks</label>
+    <p class="help warn-text">By default destinations may only reach public internet addresses (SSRF protection). When enabled, destinations may only contact the hosts listed below or a service's own fixed public API host.</p>
+    <label for="approved_hosts">Approved hosts</label>
+    <textarea id="approved_hosts" name="approved_hosts" rows="5" class="mono" placeholder="ntfy.lan&#10;192.168.1.20:8080">{{ s.approved_hosts }}</textarea>
+    <p class="help">One host (optionally with :port) per line, e.g. your self-hosted ntfy or Gotify.</p>
+  </section>
+  <p><button type="submit" class="btn btn-primary">Save settings</button></p>
+</form>
+{% endblock %}

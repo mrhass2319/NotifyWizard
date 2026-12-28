@@ -1,0 +1,9 @@
+{
+  "eventType": "Health",
+  "instanceName": "Prowlarr",
+  "applicationUrl": "http://prowlarr.lan:9696",
+  "level": "warning",
+  "message": "Indexers unavailable due to failures: LinuxTracker",
+  "type": "IndexerStatusCheck",
+  "wikiUrl": "https://wiki.servarr.com/prowlarr/system#indexers-are-unavailable-due-to-failures"
+}

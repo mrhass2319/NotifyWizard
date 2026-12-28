@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}{{ rule.name if rule.id else "Add rule" }}{% endblock %}
+{% block content %}
+{% import "macros.html" as m %}
+<div class="page-head">
+  <p><a href="/rules">← Rules</a></p>
+  <h1>{{ ("Edit " ~ rule.name) if rule.id else "Add rule" }}</h1>
+</div>
+{% if error %}<div class="flash flash-error" role="alert">{{ error }}</div>{% endif %}
+<form method="post" action="{{ '/rules/' ~ rule.id if rule.id else '/rules' }}" class="card stack">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <fieldset {% if not can_operate %}disabled{% endif %}>
+  <legend class="sr-only">Rule settings</legend>
+  <label for="name">Name</label>
+  <input id="name" name="name" required maxlength="100" value="{{ rule.name }}" placeholder="e.g. Failures to Discord">
+  <label><input type="checkbox" name="enabled" value="1"{% if rule.enabled %} checked{% endif %}> Enabled</label>
+
+  <label for="min_severity">Minimum severity</label>
+  <select id="min_severity" name="min_severity">
+    {% for s in severities %}<option value="{{ s }}"{% if s == rule.min_severity %} selected{% endif %}>{{ s }}</option>{% endfor %}
+  </select>
+
+  <fieldset class="sub">
+    <legend>Destinations (required)</legend>
+    {% if destinations %}
+    <div class="check-grid">
+    {% for d in destinations %}
+      <label><input type="checkbox" name="destination_ids" value="{{ d.id }}"{% if d.id in rule.destination_ids %} checked{% endif %}> {{ d.name }} <span class="muted small">({{ d.kind }}{% if not d.enabled %}, disabled{% endif %})</span></label>
+    {% endfor %}
+    </div>
+    {% else %}<p>No destinations yet. <a href="/destinations/new">Add one first.</a></p>{% endif %}
+  </fieldset>
+
+  <details class="expander" {% if rule.source_ids or rule.apps or rule.kinds %}open{% endif %}>
+    <summary>Filters (leave empty to match everything)</summary>
+    <fieldset class="sub">
+      <legend>Sources</legend>
+      <div class="check-grid">
+      {% for s in sources %}
+        <label><input type="checkbox" name="source_ids" value="{{ s.id }}"{% if s.id in rule.source_ids %} checked{% endif %}> {{ s.name }} <span class="muted small">({{ s.app }})</span></label>
+      {% else %}<p class="muted small">No sources yet.</p>{% endfor %}
+      </div>
+    </fieldset>
+    <fieldset class="sub">
+      <legend>Applications</legend>
+      <div class="check-grid">
+      {% for a in apps %}
+        <label><input type="checkbox" name="apps" value="{{ a.slug }}"{% if a.slug in rule.apps %} checked{% endif %}> {{ a.name }}</label>
+      {% endfor %}
+      </div>
+    </fieldset>
+    <fieldset class="sub">
+      <legend>Event kinds</legend>
+      <div class="check-grid">
+      {% for k in kinds %}
+        <label><input type="checkbox" name="kinds" value="{{ k.slug }}"{% if k.slug in rule.kinds %} checked{% endif %}> {{ k.name }}</label>
+      {% endfor %}
+      </div>
+    </fieldset>
+  </details>
+
+  <label for="template">Template</label>
+  <select id="template" name="template">
+    <option value="builtin"{% if rule.template == "builtin" %} selected{% endif %}>Built-in (per app and event)</option>
+    {% for t in templates %}<option value="{{ t.id }}"{% if t.id == rule.template %} selected{% endif %}>{{ t.name }}</option>{% endfor %}
+  </select>
+  </fieldset>
+  {% if can_operate %}<button type="submit" class="btn btn-primary">Save rule</button>{% endif %}
+</form>
+{% if rule.id and can_operate %}
+<section class="card">
+  <h2>Danger zone</h2>
+  {{ m.post_button("/rules/" ~ rule.id ~ "/delete", csrf, "Delete rule", "btn btn-danger-outline", "Events will no longer be routed by this rule.") }}
+</section>
+{% endif %}
+{% endblock %}

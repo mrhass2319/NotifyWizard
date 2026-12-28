@@ -1,0 +1,46 @@
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+    # rsa (via openidconnect): Marvin attack affects RSA *decryption/signing* with a
+    # private key. We only verify IdP JWT signatures with public keys.
+    { id = "RUSTSEC-2023-0071", reason = "public-key verification only" },
+    # curve25519-dalek AVX-512 backend: only reachable on nightly / explicit cfg for 4.x;
+    # we build on stable and crypto_box uses x-only X25519 which is unaffected.
+    { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend not enabled; x25519 unaffected" },
+    # chrono unmaintained notice: no safe upgrade exists; revisit when a successor is chosen.
+    { id = "RUSTSEC-2026-0543", reason = "no maintained alternative yet; tracked" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+allow = [
+    "0BSD",
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "CDLA-Permissive-2.0",
+    "MPL-2.0",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    { crate = "openssl-sys", reason = "rustls only" },
+    { crate = "native-tls", reason = "rustls only" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

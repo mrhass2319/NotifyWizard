@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}{{ name }}{% endblock %}
+{% block content %}
+{% import "macros.html" as m %}
+<div class="page-head">
+  <p><a href="/templates">← Templates</a></p>
+  <h1>{{ name }}</h1>
+  <p class="muted">{% if builtin %}Built-in template <code>{{ key }}</code> (read-only).{% else %}Custom template based on <code>{{ based_on }}</code>.{% endif %}
+  Templates use MiniJinja syntax in a sandbox; output is escaped and HTML is sanitized.</p>
+</div>
+{% if error %}<div class="flash flash-error" role="alert">{{ error }}</div>{% endif %}
+
+<div class="grid-2 wide-left">
+  <div class="stack">
+    {% if builtin %}
+    <section class="card stack">
+      <h2>Subject</h2><pre class="code">{{ set.subject }}</pre>
+      <h2>Text</h2><pre class="code">{{ set.text }}</pre>
+      {% if set.markdown %}<h2>Markdown</h2><pre class="code">{{ set.markdown }}</pre>{% endif %}
+      {% if set.html %}<details><summary>HTML source</summary><pre class="code">{{ set.html }}</pre></details>{% endif %}
+      {% if can_operate %}
+      <form method="post" action="/templates/customize" class="form-row">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <input type="hidden" name="key" value="{{ key }}">
+        <div class="field"><label for="cname">Name for your copy</label><input id="cname" name="name" maxlength="100" value="{{ name }} (custom)"></div>
+        <button type="submit" class="btn btn-primary">Customize</button>
+      </form>
+      {% endif %}
+    </section>
+    {% else %}
+    <form method="post" action="/templates/{{ id }}" class="card stack">
+      <input type="hidden" name="_csrf" value="{{ csrf }}">
+      <fieldset {% if not can_operate %}disabled{% endif %}>
+      <legend class="sr-only">Template parts</legend>
+      <label for="name">Name</label>
+      <input id="name" name="name" required maxlength="100" value="{{ name }}">
+      <label for="subject">Subject</label>
+      <input id="subject" name="subject" required class="mono" value="{{ set.subject }}">
+      <label for="text">Plain text body</label>
+      <textarea id="text" name="text" rows="8" required class="mono">{{ set.text }}</textarea>
+      <label for="markdown">Markdown body (optional)</label>
+      <textarea id="markdown" name="markdown" rows="8" class="mono">{{ set.markdown or "" }}</textarea>
+      <label for="html">HTML body (optional, email)</label>
+      <textarea id="html" name="html" rows="12" class="mono">{{ set.html or "" }}</textarea>
+      <p class="help">Variables: <code>event.title</code>, <code>event.summary</code>, <code>event.kind_label</code>, <code>event.severity</code>, <code>event.app_name</code>, <code>event.source_name</code>, <code>event.occurred_at</code>, <code>event.fields.*</code>, <code>brand</code>. Tags: <code>if</code> and <code>for</code> only. Without an HTML part, email HTML is generated from Markdown or text.</p>
+      </fieldset>
+      {% if can_operate %}<button type="submit" class="btn btn-primary">Validate and save</button>{% endif %}
+    </form>
+    {% if history %}
+    <section class="card">
+      <h2>History</h2>
+      <ul class="plain">
+      {% for h in history %}
+        <li class="history-row">
+          <span><span class="nowrap">{{ h.at|dt }}</span> — <span class="mono small">{{ h.subject }}</span></span>
+          {% if can_operate %}
+          <form method="post" action="/templates/{{ id }}/restore" class="inline-form">
+            <input type="hidden" name="_csrf" value="{{ csrf }}">
+            <input type="hidden" name="idx" value="{{ h.idx }}">
+            <button type="submit" class="btn btn-small">Restore</button>
+          </form>
+          {% endif %}
+        </li>
+      {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+    {% if can_operate %}
+    <section class="card">
+      <h2>Danger zone</h2>
+      {{ m.post_button("/templates/" ~ id ~ "/delete", csrf, "Delete template", "btn btn-danger-outline", "Only possible when no rule uses it.") }}
+    </section>
+    {% endif %}
+    {% endif %}
+  </div>
+
+  <div class="stack">
+    <section class="card">
+      <h2>Preview</h2>
+      <form method="get" action="{{ self_url }}" class="form-row">
+        <div class="field"><label for="papp">Sample app</label>
+          <select id="papp" name="app">{% for a in sel.apps %}<option value="{{ a.slug }}"{% if a.slug == sel.app %} selected{% endif %}>{{ a.name }}</option>{% endfor %}</select></div>
+        <div class="field"><label for="pkind">Event</label>
+          <select id="pkind" name="kind">{% for k in sel.kinds %}<option value="{{ k.slug }}"{% if k.slug == sel.kind %} selected{% endif %}>{{ k.name }}</option>{% endfor %}</select></div>
+        <button type="submit" class="btn">Update preview</button>
+      </form>
+      {% if preview.error %}
+      <div class="flash flash-error" role="alert">Render error: {{ preview.error }}</div>
+      {% else %}
+      <h3>Subject</h3><pre class="code">{{ preview.subject }}</pre>
+      <h3>Text</h3><pre class="code">{{ preview.text }}</pre>
+      {% if preview.markdown %}<h3>Markdown</h3><pre class="code">{{ preview.markdown }}</pre>{% endif %}
+      {% if preview.has_html %}
+      <h3>HTML email</h3>
+      <iframe class="preview-frame" sandbox src="{{ preview_src }}" title="HTML preview"></iframe>
+      {% endif %}
+      {% endif %}
+      {% if not builtin %}<p class="help">Preview shows the last saved version.</p>{% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

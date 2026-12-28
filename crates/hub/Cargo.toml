@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "hub"
 edition.workspace = true
 version.workspace = true
@@ -6,6 +7,9 @@ license.workspace = true
 
 [lints]
 workspace = true
+
+[lib]
+path = "src/lib.rs"
 
 [[bin]]
 name = "arr-apprise-hub"
@@ -20,7 +24,6 @@ templates.workspace = true
 adapters.workspace = true
 tokio.workspace = true
 axum.workspace = true
-axum-extra.workspace = true
 tower.workspace = true
 tower-http.workspace = true
 serde.workspace = true
@@ -46,7 +49,7 @@ crypto_box.workspace = true
 argon2.workspace = true
 totp-rs.workspace = true
 openidconnect.workspace = true
-minijinja.workspace = true
+minijinja = { workspace = true, features = ["serde"] }
 governor.workspace = true
 
 [dev-dependencies]

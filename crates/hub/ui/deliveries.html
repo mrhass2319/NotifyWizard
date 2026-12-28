@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Deliveries{% endblock %}
+{% block content %}
+{% import "macros.html" as m %}
+<div class="page-head">
+  <h1>Deliveries</h1>
+  <p class="muted">Every notification attempt, per destination. Failed, dead and unknown deliveries can be replayed from their detail page.</p>
+</div>
+<form method="get" action="/deliveries" class="card form-row">
+  <div class="field"><label for="day">Day (UTC)</label>
+    <select id="day" name="day">{% for d in days %}<option value="{{ d }}"{% if d == day %} selected{% endif %}>{{ d|day }}</option>{% endfor %}</select></div>
+  <div class="field"><label for="status">Status</label>
+    <select id="status" name="status"><option value="">All</option>{% for s in statuses %}<option value="{{ s }}"{% if s == status %} selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
+  <button type="submit" class="btn">Filter</button>
+</form>
+{% if rows %}
+<div class="table-wrap card">
+<table>
+  <thead><tr><th scope="col">Created</th><th scope="col">Event</th><th scope="col">Destination</th><th scope="col">Status</th><th scope="col">Attempts</th><th scope="col">Last error</th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr>
+    <td class="nowrap"><a href="/deliveries/{{ r.day }}/{{ r.id }}">{{ r.created_at|dt }}</a></td>
+    <td>{{ r.title or "—" }}<br><span class="muted small">{{ r.app }}</span></td>
+    <td>{{ r.destination }}</td>
+    <td>{{ m.badge(r.status) }}</td>
+    <td>{{ r.attempts }}</td>
+    <td class="small error-text">{{ r.last_error or "" }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if truncated %}<p class="muted small">Showing the newest 500 of {{ total }}.</p>{% endif %}
+{% else %}
+{{ m.empty("No deliveries", "Nothing matches this day and status.") }}
+{% endif %}
+{% endblock %}

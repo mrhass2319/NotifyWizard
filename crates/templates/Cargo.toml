@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "templates"
 edition.workspace = true
 version.workspace = true
@@ -12,7 +13,7 @@ shared-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-minijinja.workspace = true
+minijinja = { workspace = true, features = ["fuel"] }
 ammonia.workspace = true
 pulldown-cmark.workspace = true
 chrono.workspace = true

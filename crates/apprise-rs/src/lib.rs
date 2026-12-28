@@ -8,6 +8,15 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
+#[cfg_attr(not(feature = "tier1"), allow(dead_code))]
+pub mod format;
+#[cfg(feature = "tier1")]
+mod services;
+#[cfg_attr(not(feature = "tier1"), allow(dead_code))]
+mod transport;
+#[cfg_attr(not(feature = "tier1"), allow(dead_code))]
+mod url;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum NotifyType {
@@ -85,23 +94,7 @@ impl Default for EgressPolicy {
     }
 }
 
-/// Hardened HTTP/SMTP transport shared by all services.
-#[derive(Clone)]
-pub struct Transport {
-    _private: (),
-}
-
-impl Transport {
-    pub fn new(policy: EgressPolicy) -> Result<Self, ParseError> {
-        let _ = policy;
-        todo!()
-    }
-
-    /// Transport for tests: allows plain http to loopback (wiremock).
-    pub fn for_tests() -> Self {
-        todo!()
-    }
-}
+pub use transport::Transport;
 
 /// Metadata for the service catalog / compatibility table.
 #[derive(Debug, Clone, Serialize)]
@@ -128,54 +121,43 @@ pub trait Notifier: Send + Sync {
     async fn send(&self, transport: &Transport, message: &Message) -> Outcome;
 }
 
+/// Maximum accepted notification URL length.
+pub const MAX_URL_LEN: usize = 2048;
+
 /// Parse an Apprise-style URL into a notifier.
 pub fn parse(url: &str) -> Result<Box<dyn Notifier>, ParseError> {
-    let _ = url;
-    todo!()
+    let url = url.trim();
+    if url.is_empty() {
+        return Err(ParseError::Missing("url"));
+    }
+    if url.len() > MAX_URL_LEN {
+        return Err(ParseError::InvalidUrl(format!("URL exceeds {MAX_URL_LEN} characters")));
+    }
+    let (schema, _) = crate::url::split_schema(url)?;
+    #[cfg(feature = "tier1")]
+    {
+        services::parse(&schema, url)
+    }
+    #[cfg(not(feature = "tier1"))]
+    {
+        Err(ParseError::UnsupportedSchema(schema))
+    }
 }
 
 /// Services compiled into this build.
 pub fn services() -> Vec<&'static ServiceInfo> {
-    todo!()
+    #[cfg(feature = "tier1")]
+    {
+        services::catalog()
+    }
+    #[cfg(not(feature = "tier1"))]
+    {
+        Vec::new()
+    }
 }
 
 /// Apprise API compatible ingest payloads (stateless `/notify` subset).
-pub mod ingest {
-    use super::*;
+pub mod ingest;
 
-    #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Default)]
-    pub struct IngestPayload {
-        #[serde(default)]
-        pub title: String,
-        #[serde(default)]
-        pub body: String,
-        #[serde(default, rename = "type")]
-        pub notify_type: NotifyType,
-        #[serde(default)]
-        pub format: BodyFormat,
-        #[serde(default)]
-        pub tag: Option<String>,
-    }
-
-    #[derive(Debug, thiserror::Error, PartialEq, Eq)]
-    pub enum IngestError {
-        #[error("payload too large")]
-        TooLarge,
-        #[error("unsupported content type")]
-        ContentType,
-        #[error("malformed payload: {0}")]
-        Malformed(String),
-        #[error("body is required")]
-        EmptyBody,
-    }
-
-    /// Max accepted ingest payload size.
-    pub const MAX_PAYLOAD: usize = 64 * 1024;
-
-    /// Parse JSON (`application/json`) or form (`application/x-www-form-urlencoded`)
-    /// bodies as sent by Apprise clients. Any `urls` field is ignored.
-    pub fn parse_payload(content_type: &str, body: &[u8]) -> Result<IngestPayload, IngestError> {
-        let _ = (content_type, body);
-        todo!()
-    }
-}
+#[cfg(all(test, feature = "tier1"))]
+mod tests;

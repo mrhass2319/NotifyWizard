@@ -1,0 +1,22 @@
+{
+  "eventType": "Grab",
+  "instanceName": "Prowlarr",
+  "applicationUrl": "http://prowlarr.lan:9696",
+  "release": {
+    "releaseTitle": "Some.Linux.ISO.2024.x64",
+    "indexer": "LinuxTracker",
+    "size": 4700000000,
+    "categories": [
+      "PC/ISO"
+    ],
+    "genres": [],
+    "indexerFlags": [],
+    "publishDate": "2024-04-01T00:00:00Z"
+  },
+  "trigger": "manual",
+  "source": "Prowlarr",
+  "host": "localhost",
+  "downloadClient": "Transmission",
+  "downloadClientType": "Transmission",
+  "downloadId": "PRWLRGRAB1"
+}

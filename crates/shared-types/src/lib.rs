@@ -134,9 +134,7 @@ impl Severity {
         }
     }
     pub fn from_slug(s: &str) -> Option<Self> {
-        [Severity::Info, Severity::Success, Severity::Warning, Severity::Failure]
-            .into_iter()
-            .find(|v| v.slug() == s)
+        [Severity::Info, Severity::Success, Severity::Warning, Severity::Failure].into_iter().find(|v| v.slug() == s)
     }
 }
 
@@ -230,10 +228,7 @@ impl EventKind {
     ];
 
     pub fn slug(self) -> String {
-        serde_json::to_value(self)
-            .ok()
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .unwrap_or_default()
+        serde_json::to_value(self).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
     }
 
     pub fn from_slug(s: &str) -> Option<Self> {
@@ -259,14 +254,30 @@ impl EventKind {
     pub fn default_severity(self) -> Severity {
         use EventKind::*;
         match self {
-            Imported | Upgraded | ImportComplete | HealthRestored | IndexerRecovered
-            | RequestApproved | RequestAvailable | SubtitleDownloaded | ExtractionComplete
-            | SyncCompleted | BookAdded | PodcastEpisodeDownloaded | BackupCompleted
+            Imported
+            | Upgraded
+            | ImportComplete
+            | HealthRestored
+            | IndexerRecovered
+            | RequestApproved
+            | RequestAvailable
+            | SubtitleDownloaded
+            | ExtractionComplete
+            | SyncCompleted
+            | BookAdded
+            | PodcastEpisodeDownloaded
+            | BackupCompleted
             | IssueResolved => Severity::Success,
-            ManualInteractionRequired | HealthIssue | QueueStalled | MissingDigest
-            | RequestDeclined | IssueReported | MediaDeleted | FileDeleted => Severity::Warning,
-            DownloadFailed | ImportFailed | IndexerDown | RequestFailed | ExtractionFailed
-            | SyncFailed | BackupFailed | FeedFailed => Severity::Failure,
+            ManualInteractionRequired
+            | HealthIssue
+            | QueueStalled
+            | MissingDigest
+            | RequestDeclined
+            | IssueReported
+            | MediaDeleted
+            | FileDeleted => Severity::Warning,
+            DownloadFailed | ImportFailed | IndexerDown | RequestFailed | ExtractionFailed | SyncFailed
+            | BackupFailed | FeedFailed => Severity::Failure,
             _ => Severity::Info,
         }
     }

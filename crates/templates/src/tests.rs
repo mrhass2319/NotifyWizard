@@ -1,0 +1,289 @@
+#![allow(clippy::unwrap_used)]
+
+use super::*;
+use std::time::{Duration, Instant};
+
+fn ctx() -> RenderContext {
+    RenderContext { brand: "Acme Media".into(), source_name: "Living room".into(), ..Default::default() }
+}
+
+fn event_with_title(title: &str) -> NormalizedEvent {
+    let mut e = sample_event(AppKind::Sonarr, EventKind::Imported);
+    e.title = title.into();
+    e
+}
+
+/// Contents of every real tag (`<...>`) in serialized HTML.
+fn tags(html: &str) -> Vec<&str> {
+    html.split('<').skip(1).filter_map(|t| t.split_once('>').map(|(inner, _)| inner)).collect()
+}
+
+fn set(html: &str) -> TemplateSet {
+    TemplateSet { subject: "s".into(), text: "t".into(), markdown: None, html: Some(html.into()) }
+}
+
+#[test]
+fn xss_in_title_is_escaped() {
+    let payload = "<script>alert(1)</script>\" onerror=\"alert(2)";
+    let e = event_with_title(payload);
+    let tpl = builtin_for(AppKind::Sonarr, EventKind::Imported);
+    let mut c = ctx();
+    c.allow_remote_images = true;
+    let out = render(&tpl.set, &e, &c).unwrap();
+    let html = out.html.unwrap();
+    assert!(!html.contains("<script"), "{html}");
+    assert!(tags(&html).iter().all(|t| !t.contains("onerror=\"alert")), "{html}");
+    assert!(html.contains("&lt;script&gt;"));
+    // Custom template with the title in an attribute.
+    let out = render(&set("<a href=\"https://x.example\" title=\"{{ event.title }}\">{{ event.title }}</a>"), &e, &c)
+        .unwrap();
+    let html = out.html.unwrap();
+    assert!(!html.contains("<script"), "{html}");
+    assert!(tags(&html).iter().all(|t| !t.contains("onerror=\"alert")), "{html}");
+    // Text part is not escaped (plain text).
+    assert!(out.text == "t");
+}
+
+#[test]
+fn template_cannot_bypass_escaping_or_inject_scripts() {
+    let e = event_with_title("x");
+    for (src, bad) in [
+        ("<script>alert(1)</script><p>ok</p>", "<script"),
+        ("<img src=x onerror=alert(1)>", "onerror"),
+        ("<a href=\"javascript:alert(1)\">x</a>", "javascript:"),
+        ("<a href=\"data:text/html,hi\">x</a>", "data:"),
+        ("<iframe src=\"https://evil.example\"></iframe>", "iframe"),
+        ("<form action=\"https://evil.example\"><input name=a></form>", "<form"),
+        ("<svg onload=alert(1)><circle/></svg>", "svg"),
+        ("<p onclick=\"x()\">a</p>", "onclick"),
+        ("<style>body{background:url(x)}</style>", "<style"),
+    ] {
+        let html = render(&set(src), &e, &ctx()).unwrap().html.unwrap();
+        assert!(!html.contains(bad), "{src} -> {html}");
+    }
+    for src in [
+        "{% autoescape false %}{{ event.title }}{% endautoescape %}",
+        "{% set x = 1 %}",
+        "{% macro m() %}{% endmacro %}",
+        "{% raw %}{% endraw %}",
+        "{{ 'x' * 100000000 }}",
+        "{% include 'x' %}",
+    ] {
+        assert!(matches!(validate(&set(src)), Err(TemplateError::Syntax { part: "html", .. })), "{src}");
+    }
+    // `*` inside a string literal is fine.
+    assert!(validate(&set("{{ '*' }} * {# * #}")).is_ok());
+}
+
+#[test]
+fn style_allowlist() {
+    let s = sanitize_html(
+        "<p style=\"color: red; position: fixed; background-color:#fff; background: url(https://e.x/a.png); font-size: 12px; \
+         width: expression(alert(1)); padding-left: 4px; border-image: x; margin:0 /* c */\">a</p>",
+        false,
+    );
+    assert!(s.contains("color:red"), "{s}");
+    assert!(s.contains("background-color:#fff"), "{s}");
+    assert!(s.contains("font-size:12px"), "{s}");
+    assert!(s.contains("padding-left:4px"), "{s}");
+    for bad in ["position", "url(", "expression", "border-image", "/*", "margin"] {
+        assert!(!s.contains(bad), "{bad} in {s}");
+    }
+    let s = sanitize_html("<p style=\"position:absolute\">a</p>", false);
+    assert_eq!(s, "<p>a</p>");
+    let s = sanitize_html("<p style=\"color:\\72 ed\">a</p>", false);
+    assert_eq!(s, "<p>a</p>");
+}
+
+#[test]
+fn link_schemes() {
+    let s = sanitize_html(
+        "<a href=\"https://ok.example/a\">1</a><a href=\"http://ok.example\">2</a><a href=\"mailto:a@b.example\">3</a>\
+         <a href=\"javascript:alert(1)\">4</a><a href=\"vbscript:x\">5</a><a href=\"/relative\">6</a><a href=\"ftp://x\">7</a>",
+        false,
+    );
+    assert!(s.contains("href=\"https://ok.example/a\""));
+    assert!(s.contains("href=\"http://ok.example\""));
+    assert!(s.contains("href=\"mailto:a@b.example\""));
+    assert!(s.contains("rel=\"noopener noreferrer\""));
+    for bad in ["javascript", "vbscript", "/relative", "ftp:"] {
+        assert!(!s.contains(bad), "{bad} in {s}");
+    }
+}
+
+#[test]
+fn remote_images_toggle() {
+    let src = "<img src=\"https://img.example/a.png\" alt=\"a\" width=\"10\"><img src=\"http://img.example/b.png\"><img src=\"data:image/png;base64,AAAA\">";
+    let off = sanitize_html(src, false);
+    assert!(!off.contains("<img"), "{off}");
+    let on = sanitize_html(src, true);
+    assert!(on.contains("src=\"https://img.example/a.png\""), "{on}");
+    assert!(!on.contains("http://img.example") && !on.contains("data:"), "{on}");
+
+    let e = sample_event(AppKind::Radarr, EventKind::Imported);
+    let tpl = builtin_for(AppKind::Radarr, EventKind::Imported);
+    let mut c = ctx();
+    assert!(!render(&tpl.set, &e, &c).unwrap().html.unwrap().contains("<img"));
+    c.allow_remote_images = true;
+    assert!(render(&tpl.set, &e, &c).unwrap().html.unwrap().contains("<img src=\"https://image.tmdb.org"));
+}
+
+#[test]
+fn fuel_exhaustion_returns_error() {
+    let mut e = event_with_title("x");
+    e.fields.insert("items".into(), serde_json::json!((0..100).collect::<Vec<_>>()));
+    let src = "{% for a in event.fields.items %}{% for b in event.fields.items %}{% for c in event.fields.items %}{% for d in event.fields.items %}x{% endfor %}{% endfor %}{% endfor %}{% endfor %}";
+    let t = TemplateSet { subject: "s".into(), text: src.into(), markdown: None, html: None };
+    let start = Instant::now();
+    let err = render(&t, &e, &ctx()).unwrap_err();
+    assert!(matches!(err, TemplateError::Render { part: "text", .. }), "{err:?}");
+    assert!(start.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn output_limit_enforced() {
+    let mut e = event_with_title(&"y".repeat(10_000));
+    e.fields.insert("items".into(), serde_json::json!((0..40).collect::<Vec<_>>()));
+    let src = "{% for a in event.fields.items %}{{ event.title }}{% endfor %}";
+    let t = TemplateSet { subject: "s".into(), text: src.into(), markdown: None, html: None };
+    assert_eq!(render(&t, &e, &ctx()).unwrap_err(), TemplateError::TooLarge { part: "text" });
+    let big = TemplateSet { subject: "x".repeat(MAX_TEMPLATE_LEN + 1), ..Default::default() };
+    assert_eq!(validate(&big), Err(TemplateError::TooLarge { part: "subject" }));
+}
+
+#[test]
+fn sensitive_redaction() {
+    let e = sample_event(AppKind::WhisparrV2, EventKind::Imported);
+    assert!(e.sensitive);
+    let t = TemplateSet {
+        subject: "{{ event.title }}".into(),
+        text: "{{ event.title }}|{{ event.summary }}|{{ event.fields.site }}|{{ event.fields|length }}".into(),
+        markdown: None,
+        html: None,
+    };
+    let t = TemplateSet { text: t.text.replace("|{{ event.fields|length }}", ""), ..t };
+    let out = render(&t, &e, &ctx()).unwrap();
+    assert_eq!(out.subject, "[redacted]");
+    assert_eq!(out.text, "[redacted]|Imported (Whisparr v2)|");
+    let allowed = RenderContext { allow_sensitive: true, ..ctx() };
+    let out = render(&t, &e, &allowed).unwrap();
+    assert!(out.text.starts_with("Example Site"));
+
+    // Built-in discreet template: no title in subject even when allowed.
+    let tpl = builtin_for(AppKind::WhisparrEros, EventKind::Imported);
+    assert_eq!(tpl.key, "whisparr_eros.imported");
+    let e = sample_event(AppKind::WhisparrEros, EventKind::Imported);
+    for c in [ctx(), allowed] {
+        let out = render(&tpl.set, &e, &c).unwrap();
+        assert_eq!(out.subject, "[Whisparr Eros] New item imported");
+        assert!(!out.html.unwrap().contains("<img"));
+    }
+    let out = render(&tpl.set, &e, &ctx()).unwrap();
+    assert!(!out.text.contains("Sample Scene") && !out.html.unwrap().contains("Sample Scene"));
+}
+
+#[test]
+fn filters() {
+    let e = event_with_title("Hello World");
+    let t = TemplateSet {
+        subject: "s".into(),
+        text: "{{ event.title|truncate(8) }}|{{ event.title|upper }}|{{ event.title|lower }}|{{ event.fields.nope|default('d') }}|\
+{{ ['a','b']|join(', ') }}|{{ 1536|filesizeformat }}|{{ 512|filesizeformat }}|{{ '2024-05-01T10:20:30+02:00'|datetimeformat }}|\
+{{ 'failure'|severity_color }}|{% if event.fields.nope is undefined %}u{% endif %}|{{ event.fields.nope.deeper }}"
+            .into(),
+        markdown: None,
+        html: None,
+    };
+    let out = render(&t, &e, &ctx()).unwrap();
+    assert_eq!(out.text, "Hello W…|HELLO WORLD|hello world|d|a, b|1.5 KB|512 B|2024-05-01 08:20 UTC|#dc2626|u|");
+}
+
+#[test]
+fn subject_is_single_line_and_capped() {
+    let e = event_with_title(&format!("a\r\nBcc: evil@example.com\n{}", "z".repeat(500)));
+    let out = render(&builtin_for(AppKind::Sonarr, EventKind::Grab).set, &e, &ctx()).unwrap();
+    assert!(!out.subject.contains('\r') && !out.subject.contains('\n'));
+    assert!(out.subject.chars().count() <= MAX_SUBJECT_CHARS);
+}
+
+#[test]
+fn html_generated_from_markdown_or_text() {
+    let e = event_with_title("T <b>");
+    let md = TemplateSet {
+        subject: "s".into(),
+        text: "t".into(),
+        markdown: Some(
+            "**{{ event.title }}** <script>x()</script> [l](javascript:alert(1)) [ok](https://ok.example)".into(),
+        ),
+        html: None,
+    };
+    let html = render(&md, &e, &ctx()).unwrap().html.unwrap();
+    assert!(html.contains("<strong>"), "{html}");
+    assert!(!html.contains("<script") && !html.contains("javascript:") && !html.contains("<b>"), "{html}");
+    assert!(html.contains("href=\"https://ok.example\""));
+    let txt =
+        TemplateSet { subject: "s".into(), text: "line1 {{ event.title }}\nline2".into(), markdown: None, html: None };
+    let html = render(&txt, &e, &ctx()).unwrap().html.unwrap();
+    assert!(html.contains("line1 T &lt;b&gt;<br>"), "{html}");
+    assert!(html.contains("Sent by Arr Apprise") && html.contains("Acme Media"));
+}
+
+#[test]
+fn catalog_is_complete_and_valid() {
+    let catalog = builtin_catalog();
+    let mut keys = std::collections::HashSet::new();
+    for t in &catalog {
+        assert!(keys.insert(t.key.clone()), "duplicate key {}", t.key);
+        validate(&t.set).unwrap_or_else(|e| panic!("{}: {e}", t.key));
+        assert!(t.set.markdown.is_some() && t.set.html.is_some());
+    }
+    for kind in EventKind::ALL {
+        assert!(keys.contains(&format!("generic.{}", kind.slug())));
+    }
+    for key in [
+        "sonarr.media_added",
+        "prowlarr.indexer_down",
+        "ombi.issue_reported",
+        "seerr.request_failed",
+        "recyclarr.sync_failed",
+        "bazarr.missing_digest",
+        "whisparr_v2.imported",
+    ] {
+        assert!(keys.contains(key), "{key}");
+    }
+    assert_eq!(builtin_for(AppKind::Sonarr, EventKind::Imported).key, "sonarr.imported");
+    assert_eq!(builtin_for(AppKind::Sonarr, EventKind::Renamed).key, "generic.renamed");
+}
+
+#[test]
+fn every_builtin_renders_for_every_app_and_kind() {
+    for app in AppKind::ALL {
+        for kind in EventKind::ALL {
+            let tpl = builtin_for(app, kind);
+            let e = sample_event(app, kind);
+            assert_eq!(e.sensitive, app.sensitive_by_default());
+            for allow in [false, true] {
+                let c = RenderContext { allow_sensitive: allow, allow_remote_images: allow, ..ctx() };
+                let out = render(&tpl.set, &e, &c).unwrap_or_else(|err| panic!("{} {app:?}/{kind:?}: {err}", tpl.key));
+                assert!(!out.subject.is_empty() && !out.subject.contains(['\r', '\n']));
+                for part in [&out.subject, &out.text, out.markdown.as_ref().unwrap(), out.html.as_ref().unwrap()] {
+                    assert!(!part.contains("{{") && !part.contains("{%"), "{}: {part}", tpl.key);
+                }
+                if !e.sensitive || allow {
+                    assert!(out.text.contains(&e.title), "{}: {}", tpl.key, out.text);
+                } else {
+                    assert!(!out.text.contains(&e.title));
+                }
+            }
+        }
+    }
+    // Every catalog entry (including generic ones for apps that have specific ones).
+    for t in builtin_catalog() {
+        let app = t.app.unwrap_or(AppKind::Sonarr);
+        let mut e = sample_event(app, t.kinds[0]);
+        render(&t.set, &e, &ctx()).unwrap();
+        e.fields.clear();
+        let out = render(&t.set, &e, &ctx()).unwrap();
+        assert!(!out.text.contains("None") && !out.text.contains("undefined"), "{}: {}", t.key, out.text);
+    }
+}

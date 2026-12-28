@@ -1,0 +1,27 @@
+{
+  "eventType": "Test",
+  "instanceName": "Radarr",
+  "applicationUrl": "",
+  "movie": {
+    "id": 1,
+    "title": "Test Title",
+    "year": 1970,
+    "folderPath": "C:\\testpath",
+    "tmdbId": 0,
+    "images": []
+  },
+  "remoteMovie": {
+    "tmdbId": 1234,
+    "imdbId": "5678",
+    "title": "Test title",
+    "year": 1970
+  },
+  "release": {
+    "quality": "Test Quality",
+    "qualityVersion": 1,
+    "releaseGroup": "Test Group",
+    "releaseTitle": "Test Title",
+    "indexer": "Test Indexer",
+    "size": 9999999
+  }
+}

@@ -1,0 +1,30 @@
+# Example only. Put a TLS-terminating reverse proxy in front of the hub.
+services:
+  hub:
+    image: arr-apprise-hub
+    environment:
+      ARR_APPRISE_PUBLIC_URL: https://notify.example.com
+      ARR_APPRISE_BIND: 0.0.0.0:8080
+      ARR_APPRISE_MASTER_KEYS_FILE: /run/secrets/hub_keys
+    secrets: [hub_keys]
+    volumes: [hub-data:/data]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  connector:   # runs on the LAN next to Sonarr/Radarr/...
+    image: arr-apprise-connector
+    command: ["--config", "/config/connector.toml"]
+    environment:
+      ARR_APPRISE_MASTER_KEYS_FILE: /run/secrets/connector_keys
+    secrets: [connector_keys]
+    volumes: [connector-data:/var/lib/arr-apprise-connector, ./connector.toml:/config/connector.toml:ro]
+    ports: ["8090:8090"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+secrets:
+  hub_keys: { file: ./hub_keys }
+  connector_keys: { file: ./connector_keys }
+volumes:
+  hub-data: {}
+  connector-data: {}

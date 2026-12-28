@@ -114,8 +114,8 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "chrono",
- "hmac 0.12.1",
  "lettre",
+ "percent-encoding",
  "proptest",
  "pulldown-cmark",
  "reqwest",
@@ -123,7 +123,6 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_urlencoded",
- "sha2 0.10.9",
  "thiserror 2.0.27",
  "tokio",
  "tracing",
@@ -236,29 +235,6 @@ dependencies = [
  "mime",
  "pin-project-lite",
  "sync_wrapper",
- "tower-layer",
- "tower-service",
- "tracing",
-]
-
-[[package]]
-name = "axum-extra"
-version = "0.10.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9963ff19f40c6102c76756ef0a46004c0d58957d87259fc9208ff8441c12ab96"
-dependencies = [
- "axum",
- "axum-core",
- "bytes",
- "cookie",
- "futures-util",
- "http",
- "http-body",
- "http-body-util",
- "mime",
- "pin-project-lite",
- "rustversion",
- "serde_core",
  "tower-layer",
  "tower-service",
  "tracing",
@@ -490,6 +466,7 @@ dependencies = [
  "adapters",
  "anyhow",
  "apprise-rs",
+ "async-trait",
  "axum",
  "base64 0.22.1",
  "chrono",
@@ -514,6 +491,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "wiremock",
+ "zeroize",
 ]
 
 [[package]]
@@ -533,17 +511,6 @@ name = "constant_time_eq"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7c74b8349d32d297c9134b8c88677813a227df8f779daa29bfc29c183fe3dca6"
-
-[[package]]
-name = "cookie"
-version = "0.18.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6d1051564d50bd034562c2205b1757823903e6bdf5f9cc4b0bb1d3d757889010"
-dependencies = [
- "percent-encoding",
- "time",
- "version_check",
-]
 
 [[package]]
 name = "core-foundation-sys"
@@ -1392,7 +1359,6 @@ dependencies = [
  "apprise-rs",
  "argon2",
  "axum",
- "axum-extra",
  "base64 0.22.1",
  "chrono",
  "crypto_box",

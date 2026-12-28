@@ -1,0 +1,51 @@
+{
+  "eventType": "Grab",
+  "instanceName": "Radarr",
+  "applicationUrl": "https://radarr.example.org",
+  "movie": {
+    "id": 42,
+    "title": "Dune: Part Two",
+    "year": 2024,
+    "releaseDate": "2024-05-14",
+    "folderPath": "/movies/Dune Part Two (2024)",
+    "tmdbId": 693134,
+    "imdbId": "tt15239678",
+    "overview": "...",
+    "genres": [
+      "Science Fiction"
+    ],
+    "images": [
+      {
+        "coverType": "poster",
+        "url": "/MediaCover/1/poster.jpg?lastWrite=1",
+        "remoteUrl": "https://image.tmdb.org/t/p/original/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg"
+      }
+    ],
+    "tags": [],
+    "originalLanguage": {
+      "id": 1,
+      "name": "English"
+    }
+  },
+  "remoteMovie": {
+    "tmdbId": 693134,
+    "imdbId": "tt15239678",
+    "title": "Dune: Part Two",
+    "year": 2024
+  },
+  "release": {
+    "quality": "Bluray-2160p",
+    "qualityVersion": 1,
+    "releaseGroup": "FraMeSToR",
+    "releaseTitle": "Dune.Part.Two.2024.2160p.UHD.BluRay.REMUX-FraMeSToR",
+    "indexer": "PassThePopcorn",
+    "size": 68719476736,
+    "customFormatScore": 1500,
+    "customFormats": [
+      "Remux Tier 01"
+    ]
+  },
+  "downloadClient": "qBittorrent",
+  "downloadClientType": "qBittorrent",
+  "downloadId": "F00DBABE"
+}

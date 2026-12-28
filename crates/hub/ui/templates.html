@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Templates{% endblock %}
+{% block content %}
+{% import "macros.html" as m %}
+<div class="page-head">
+  <h1>Templates</h1>
+  <p class="muted">Built-in templates cover every app and event. Customize one to change wording or layout, then select it in a rule.</p>
+</div>
+
+<section class="card">
+  <h2>Custom templates</h2>
+  {% if custom %}
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">Name</th><th scope="col">Based on</th><th scope="col">Updated</th></tr></thead>
+    <tbody>
+    {% for t in custom %}
+    <tr><td><a href="/templates/{{ t.id }}">{{ t.name }}</a></td><td class="mono small">{{ t.based_on }}</td><td class="nowrap">{{ t.updated_at|dt }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  {{ m.empty("No custom templates", "Use “Customize” on a built-in template below to create one.") }}
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Built-in templates</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">Template</th><th scope="col">App</th><th scope="col">Events</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+    <tbody>
+    {% for b in builtins %}
+    <tr>
+      <td><a href="/templates/builtin/{{ b.key }}">{{ b.name }}</a><br><span class="mono small muted">{{ b.key }}</span></td>
+      <td>{{ b.app }}</td>
+      <td class="small">{{ b.kinds|join(", ") if b.kinds else "All" }}</td>
+      <td class="actions-cell">
+        <a class="btn btn-small" href="/templates/builtin/{{ b.key }}">Preview</a>
+        {% if can_operate %}
+        <form method="post" action="/templates/customize" class="inline-form">
+          <input type="hidden" name="_csrf" value="{{ csrf }}">
+          <input type="hidden" name="key" value="{{ b.key }}">
+          <button type="submit" class="btn btn-small">Customize</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endblock %}
