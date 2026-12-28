@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-28
+
+### Fixed
+- **Every browser form returned "Request blocked", starting with first-run setup.** The `no-referrer` referrer policy made browsers send `Origin: null`, which failed the hub's Origin check. The hub now uses `Referrer-Policy: same-origin`. When a browser still withholds the Origin, the hub falls back to Fetch Metadata (`Sec-Fetch-Site: same-origin`) and then to the Referer.
+
+### Changed
+- Opening the UI at an address other than `NOTIFYWIZARD_PUBLIC_URL` now shows an error naming both addresses and how to fix it, and logs a warning.
+
 ## [0.1.0] - 2026-12-28
 
 First public release of **NotifyWizard**.
@@ -21,5 +29,6 @@ First public release of **NotifyWizard**.
 - **Packaging:** a single static `notifywizard` executable for Linux x86_64 and aarch64, an idempotent `install.sh` and hardened systemd units (exposure score 1.4).
 - **Supply chain:** CI (fmt, clippy, tests, end-to-end), cargo-deny, CodeQL, OpenSSF Scorecard, Dependabot, SHA-256 checksums, SPDX SBOM and build-provenance attestations for releases.
 
-[Unreleased]: https://github.com/mrhass2319/NotifyWizard/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/mrhass2319/NotifyWizard/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/mrhass2319/NotifyWizard/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/mrhass2319/NotifyWizard/releases/tag/v0.1.0

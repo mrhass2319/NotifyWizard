@@ -235,7 +235,7 @@ async fn security_headers_present() {
     assert!(csp.contains("default-src 'none'") && csp.contains("frame-ancestors 'none'"), "{csp}");
     assert!(!csp.contains("script-src 'self'"));
     assert_eq!(h.get("x-content-type-options").map(|v| v.as_bytes()), Some(&b"nosniff"[..]));
-    assert_eq!(h.get("referrer-policy").map(|v| v.as_bytes()), Some(&b"no-referrer"[..]));
+    assert_eq!(h.get("referrer-policy").map(|v| v.as_bytes()), Some(&b"same-origin"[..]));
     assert!(h.get("strict-transport-security").is_some());
     assert!(h.get("cross-origin-opener-policy").is_some());
     assert_eq!(h.get("cache-control").map(|v| v.as_bytes()), Some(&b"no-store"[..]));
@@ -565,4 +565,38 @@ async fn all_pages_render_for_admin() {
     let (s, h, _) = f.get(None, "/setup").await;
     assert!(s.is_redirection());
     assert_eq!(h.get(header::LOCATION).and_then(|v| v.to_str().ok()), Some("/login"));
+}
+
+/// Real browsers send `Origin: null` when a referrer policy hides the origin;
+/// first-run setup must still work using Fetch Metadata.
+#[tokio::test]
+async fn setup_works_with_browser_null_origin_and_explains_wrong_host() {
+    let f = fx();
+    let (s, h, body) = f.get(None, "/setup").await;
+    assert_eq!(s, StatusCode::OK);
+    let set = h.get(header::SET_COOKIE).and_then(|v| v.to_str().ok()).expect("pre cookie");
+    let cookie = set.split(';').next().expect("cookie pair").to_owned();
+    let pre = cookie.split_once('=').map(|(_, v)| v.to_owned()).expect("value");
+    assert!(body.contains(&pre));
+    let form = format!(
+        "_csrf={pre}&setup_token=setup-token-for-tests-123&display_name=Admin&email=admin%40example.test\
+         &password=correct-horse-battery&password_confirm=correct-horse-battery&workspace=Home"
+    );
+    let post = |origin: &'static str, site: &'static str| {
+        Request::post("/setup")
+            .header(header::COOKIE, &cookie)
+            .header(header::ORIGIN, origin)
+            .header("sec-fetch-site", site)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .body(Body::from(form.clone()))
+            .expect("req")
+    };
+    let (s, _, body) = f.send(post("https://10.0.0.5:8443", "same-origin")).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    assert!(body.contains("NOTIFYWIZARD_PUBLIC_URL") && body.contains("https://10.0.0.5:8443"), "{body}");
+    let (s, _, body) = f.send(post("null", "cross-site")).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{body}");
+    let (s, h, body) = f.send(post("null", "same-origin")).await;
+    assert!(s.is_redirection(), "{s}: {body}");
+    assert!(h.get(header::LOCATION).is_some());
 }

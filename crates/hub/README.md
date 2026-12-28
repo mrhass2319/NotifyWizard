@@ -54,7 +54,7 @@ serves a server-rendered admin UI that contains no JavaScript.
   also needs a per-session token, compared in constant time. Pre-login forms
   use a double-submit cookie.
 - **Headers.** Strict CSP (`default-src 'none'`, no scripts). Also set:
-  `frame-ancestors 'none'`, `nosniff`, `no-referrer`, COOP, HSTS (with https),
+  `frame-ancestors 'none'`, `nosniff`, `Referrer-Policy: same-origin`, COOP, HSTS (with https),
   and `no-store` on HTML. Template previews are served inside a sandboxed
   iframe with their own CSP.
 - **RBAC per workspace.**

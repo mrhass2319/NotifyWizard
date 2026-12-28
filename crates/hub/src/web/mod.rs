@@ -32,6 +32,11 @@ pub enum AppError {
     NotFound,
     Forbidden,
     Csrf,
+    /// Browser origin differs from `NOTIFYWIZARD_PUBLIC_URL`.
+    WrongOrigin {
+        expected: String,
+        seen: String,
+    },
     BadRequest(String),
     TooMany,
     Internal(anyhow::Error),
@@ -81,6 +86,13 @@ impl IntoResponse for AppError {
                 StatusCode::FORBIDDEN,
                 "Request blocked",
                 "The form could not be verified (missing or invalid security token, or cross-site request). Reload the page and try again.",
+            ),
+            AppError::WrongOrigin { expected, seen } => error_page(
+                StatusCode::FORBIDDEN,
+                "Request blocked",
+                &format!(
+                    "This hub only accepts forms submitted from {expected} (its NOTIFYWIZARD_PUBLIC_URL), but this page was opened at {seen}. Open {expected} instead, or change NOTIFYWIZARD_PUBLIC_URL to the address you use and restart the hub."
+                ),
             ),
             AppError::BadRequest(m) => error_page(StatusCode::BAD_REQUEST, "Invalid request", &m),
             AppError::TooMany => error_page(

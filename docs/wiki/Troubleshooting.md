@@ -34,7 +34,8 @@ journalctl -u notifywizard-hub -u notifywizard-connector -n 200 --no-pager
 | "Certificate not trusted" | Internal mode: import `internal-ca.pem` ([steps](HTTPS-and-TLS#trusting-the-internal-ca)) |
 | Certificate name mismatch | You browse by a name/IP not in the certificate: add it to `NOTIFYWIZARD_TLS_NAMES` and restart (re-import the regenerated CA) |
 | Login loop over `http://` | The browser dropped `Secure` cookies. Use HTTPS, or the SSH tunnel with `TLS=off` at `http://127.0.0.1:8080` |
-| "Forbidden" / CSRF error on every form | The browser origin differs from `NOTIFYWIZARD_PUBLIC_URL` (wrong host/port, or a proxy rewriting `Host`/`Origin`). Open the UI exactly at the public URL |
+| "Request blocked" on first setup or every form (v0.1.0) | Fixed in **v0.1.1**: v0.1.0 sent `Referrer-Policy: no-referrer`, which makes browsers send `Origin: null`. Upgrade the binary and restart the hub |
+| "Request blocked … only accepts forms submitted from X, but this page was opened at Y" | The browser address differs from `NOTIFYWIZARD_PUBLIC_URL` (other IP/hostname/port, or a proxy rewriting `Origin`). Open the UI exactly at the public URL, or set the public URL to the address you use (and add the name to `NOTIFYWIZARD_TLS_NAMES` for internal TLS) and restart |
 | Setup page rejects the token | An admin already exists (token disabled), or the token differs from `hub.env`. If unset, it is printed in the hub log on first start (`journalctl -u notifywizard-hub \| grep -i setup`) |
 | Locked out after failed logins | Rate limits reset over time (per IP: 10/min; per email: 20/h) |
 | Lost TOTP device | Another admin must remove and re-invite the account |

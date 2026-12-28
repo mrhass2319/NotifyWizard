@@ -72,7 +72,7 @@ Workspace data is reachable only with a workspace ID taken from an authorized se
 |---|---|
 | No JavaScript | The UI is fully server-rendered |
 | CSP | `default-src 'none'`, no scripts, `frame-ancestors 'none'` |
-| Other headers | `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, COOP, HSTS (with HTTPS), `Cache-Control: no-store` on HTML |
+| Other headers | `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, COOP, HSTS (with HTTPS), `Cache-Control: no-store` on HTML |
 | CSRF | Every POST checks `Origin`/`Referer` against the public URL **and** a per-session token (constant-time compare). Pre-login forms use a double-submit cookie |
 | Template previews | Rendered in a sandboxed iframe with their own CSP |
 | HTML output | Sanitized by ammonia; see [Rules and Templates](Rules-and-Templates#html-safety) |

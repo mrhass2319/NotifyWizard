@@ -5,7 +5,7 @@
 It ships as **one static Linux executable**, `notifywizard`, that contains both runtime roles (hub and connector) and the admin tools.
 
 > [!NOTE]
-> NotifyWizard is at version **0.1.0**. App support has been checked against upstream source code and API specs, not against live app instances. See [Known gaps](#known-gaps).
+> NotifyWizard is at version **0.1.1**. App support has been checked against upstream source code and API specs, not against live app instances. See [Known gaps](#known-gaps).
 
 ---
 

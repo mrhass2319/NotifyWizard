@@ -61,7 +61,7 @@ The **connector** sits next to your apps and only ever makes outbound connection
 
 ```bash
 # 1. Download the release for your architecture and verify it
-VER=0.1.0; ARCH=$(uname -m)
+VER=0.1.1; ARCH=$(uname -m)
 curl -LO https://github.com/mrhass2319/NotifyWizard/releases/download/v$VER/notifywizard-$VER-linux-$ARCH.tar.gz
 curl -LO https://github.com/mrhass2319/NotifyWizard/releases/download/v$VER/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS

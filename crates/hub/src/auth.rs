@@ -16,7 +16,7 @@ use serde::de::DeserializeOwned;
 
 use crate::models::{Role, Session, User};
 use crate::repo::WorkspaceId;
-use crate::security::{csrf_ok, origin_ok};
+use crate::security::{csrf_ok, origin_check, OriginCheck};
 use crate::state::AppState;
 use crate::util::{self, ct_eq};
 use crate::web::AppError;
@@ -361,6 +361,21 @@ async fn read_form(parts: Parts, body: axum::body::Body, state: &AppState) -> Re
     FormData::parse(&bytes).map_err(IntoResponse::into_response)
 }
 
+fn check_origin(headers: &HeaderMap, state: &AppState) -> Result<(), Response> {
+    let expected = state.config.origin();
+    match origin_check(headers, &expected) {
+        OriginCheck::Ok => Ok(()),
+        OriginCheck::Mismatch(seen) => {
+            tracing::warn!(%expected, %seen, "form rejected: browser origin does not match NOTIFYWIZARD_PUBLIC_URL");
+            Err(AppError::WrongOrigin { expected, seen }.into_response())
+        }
+        OriginCheck::Missing => {
+            tracing::warn!("form rejected: browser sent no Origin, Sec-Fetch-Site or Referer");
+            Err(AppError::Csrf.into_response())
+        }
+    }
+}
+
 /// Authenticated POST form with CSRF + Origin verification.
 pub struct AuthForm {
     pub ctx: AuthCtx,
@@ -373,9 +388,7 @@ impl FromRequest<AppState> for AuthForm {
     async fn from_request(req: Request, state: &AppState) -> Result<Self, Self::Rejection> {
         let (mut parts, body) = req.into_parts();
         let ctx = AuthCtx::from_request_parts(&mut parts, state).await?;
-        if !origin_ok(&parts.headers, &state.config.origin()) {
-            return Err(AppError::Csrf.into_response());
-        }
+        check_origin(&parts.headers, state)?;
         let form = read_form(parts, body, state).await?;
         if !csrf_ok(&ctx.csrf, form.get("_csrf")) {
             return Err(AppError::Csrf.into_response());
@@ -397,9 +410,7 @@ impl FromRequest<AppState> for PublicForm {
 
     async fn from_request(req: Request, state: &AppState) -> Result<Self, Self::Rejection> {
         let (parts, body) = req.into_parts();
-        if !origin_ok(&parts.headers, &state.config.origin()) {
-            return Err(AppError::Csrf.into_response());
-        }
+        check_origin(&parts.headers, state)?;
         let pre = state.cookies.read(&parts.headers, PRE_COOKIE);
         let ip = client_ip(&parts.headers, &parts.extensions, state.config.trust_forwarded_for);
         let headers = parts.headers.clone();

@@ -19,7 +19,7 @@ This page takes you from zero to a working notification in about five minutes on
 Pick the version and architecture, then download the tarball and the checksum file from the [Releases page](https://github.com/mrhass2319/NotifyWizard/releases):
 
 ```bash
-VER=0.1.0
+VER=0.1.1
 ARCH=$(uname -m)            # x86_64 or aarch64
 BASE=https://github.com/mrhass2319/NotifyWizard/releases/download/v$VER
 curl -fLO "$BASE/notifywizard-$VER-linux-$ARCH.tar.gz"

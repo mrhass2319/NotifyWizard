@@ -30,7 +30,9 @@ pub fn apply_security_headers(h: &mut HeaderMap, hsts: bool) {
     set_default(h, header::CONTENT_SECURITY_POLICY, GLOBAL_CSP);
     set_default(h, header::X_FRAME_OPTIONS, "DENY");
     h.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    // `no-referrer` would make browsers send `Origin: null` on same-origin form
+    // POSTs, defeating the Origin check; `same-origin` still leaks nothing cross-site.
+    h.insert(header::REFERRER_POLICY, HeaderValue::from_static("same-origin"));
     h.insert(HeaderName::from_static("permissions-policy"), HeaderValue::from_static(PERMISSIONS_POLICY));
     h.insert(HeaderName::from_static("cross-origin-opener-policy"), HeaderValue::from_static("same-origin"));
     h.insert(HeaderName::from_static("cross-origin-resource-policy"), HeaderValue::from_static("same-origin"));
@@ -96,18 +98,45 @@ impl CookieCfg {
     }
 }
 
-/// Origin/Referer must match the public origin for state-changing requests.
-pub fn origin_ok(headers: &HeaderMap, public_origin: &str) -> bool {
-    if let Some(origin) = headers.get(header::ORIGIN) {
-        return origin.to_str().map(|o| o == public_origin).unwrap_or(false);
+/// Result of the same-origin check for state-changing requests.
+#[derive(Debug, PartialEq, Eq)]
+pub enum OriginCheck {
+    Ok,
+    /// The browser is on a different origin than `NOTIFYWIZARD_PUBLIC_URL`
+    /// (e.g. opened via another IP/hostname/port, or a genuine cross-site post).
+    Mismatch(String),
+    /// No usable origin signal at all.
+    Missing,
+}
+
+/// Origin (or, when the browser withholds it, `Sec-Fetch-Site` / Referer)
+/// must match the public origin for state-changing requests.
+pub fn origin_check(headers: &HeaderMap, public_origin: &str) -> OriginCheck {
+    let text = |n: header::HeaderName| headers.get(n).and_then(|v| v.to_str().ok());
+    match text(header::ORIGIN) {
+        Some(o) if o == public_origin => return OriginCheck::Ok,
+        Some(o) if o != "null" => return OriginCheck::Mismatch(o.to_owned()),
+        None if headers.contains_key(header::ORIGIN) => return OriginCheck::Missing,
+        _ => {}
     }
-    if let Some(referer) = headers.get(header::REFERER).and_then(|v| v.to_str().ok()) {
-        if let Ok(u) = url::Url::parse(referer) {
-            return u.origin().ascii_serialization() == public_origin;
+    if let Some(site) = text(HeaderName::from_static("sec-fetch-site")) {
+        return if site == "same-origin" { OriginCheck::Ok } else { OriginCheck::Mismatch(format!("{site} request")) };
+    }
+    match text(header::REFERER).map(url::Url::parse) {
+        Some(Ok(u)) => {
+            let o = u.origin().ascii_serialization();
+            if o == public_origin {
+                OriginCheck::Ok
+            } else {
+                OriginCheck::Mismatch(o)
+            }
         }
-        return false;
+        _ => OriginCheck::Missing,
     }
-    false
+}
+
+pub fn origin_ok(headers: &HeaderMap, public_origin: &str) -> bool {
+    origin_check(headers, public_origin) == OriginCheck::Ok
 }
 
 /// Constant-time CSRF token check.
@@ -150,6 +179,31 @@ mod tests {
         assert!(!origin_ok(&h, "https://hub.test"));
         h.insert(header::ORIGIN, HeaderValue::from_static("https://hub.test"));
         assert!(origin_ok(&h, "https://hub.test"));
+    }
+
+    #[test]
+    fn null_origin_falls_back_to_fetch_metadata() {
+        let mut h = HeaderMap::new();
+        h.insert(header::ORIGIN, HeaderValue::from_static("null"));
+        assert_eq!(origin_check(&h, "https://hub.test"), OriginCheck::Missing);
+        h.insert("sec-fetch-site", HeaderValue::from_static("same-origin"));
+        assert!(origin_ok(&h, "https://hub.test"));
+        h.insert("sec-fetch-site", HeaderValue::from_static("cross-site"));
+        assert!(!origin_ok(&h, "https://hub.test"));
+        h.remove("sec-fetch-site");
+        h.insert(header::REFERER, HeaderValue::from_static("https://hub.test/setup"));
+        assert!(origin_ok(&h, "https://hub.test"));
+    }
+
+    #[test]
+    fn wrong_host_reports_mismatch() {
+        let mut h = HeaderMap::new();
+        h.insert(header::ORIGIN, HeaderValue::from_static("https://10.0.0.5:8443"));
+        h.insert("sec-fetch-site", HeaderValue::from_static("same-origin"));
+        assert_eq!(
+            origin_check(&h, "https://192.168.1.10:8443"),
+            OriginCheck::Mismatch("https://10.0.0.5:8443".into())
+        );
     }
 
     #[test]

@@ -32,13 +32,13 @@ The release archive is `notifywizard-<version>-linux-<arch>.tar.gz`. It contains
 
 ```bash
 # from your workstation
-scp dist/notifywizard-0.1.0-linux-x86_64.tar.gz dist/SHA256SUMS user@server:/tmp/
+scp dist/notifywizard-0.1.1-linux-x86_64.tar.gz dist/SHA256SUMS user@server:/tmp/
 
 # on the server
 cd /tmp
 sha256sum -c --ignore-missing SHA256SUMS        # must print: OK
-tar xzf notifywizard-0.1.0-linux-x86_64.tar.gz
-cd notifywizard-0.1.0-linux-x86_64
+tar xzf notifywizard-0.1.1-linux-x86_64.tar.gz
+cd notifywizard-0.1.1-linux-x86_64
 ./notifywizard-linux-x86_64 version               # sanity check
 ```
 
