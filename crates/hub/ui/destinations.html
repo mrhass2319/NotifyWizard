@@ -16,6 +16,8 @@
   {% endif %}
 </div>
 {% if not resend_configured %}<p class="notice notice-info small">Email via Resend needs an API key in <a href="/settings">Settings</a>.</p>{% endif %}
+{% for h in resend_health %}<p class="notice {{ 'notice-info' if h.level == 'info' else 'notice-warn' }} small">{{ m.badge(h.level, "Resend") }} {{ h.message }}{% if h.wiki %} <a href="{{ h.wiki }}" rel="noreferrer noopener" target="_blank">Docs</a>{% endif %}</p>{% endfor %}
+{% if resend_configured or recipient_lists %}<p class="small"><a href="/resend">Resend account overview</a> · <a href="/recipient-lists">Recipient lists ({{ recipient_lists }})</a></p>{% endif %}
 
 {% if destinations %}
 <div class="table-wrap card">

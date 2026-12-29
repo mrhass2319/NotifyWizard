@@ -61,7 +61,14 @@
         {% for s in g.sections %}<label><input type="checkbox" name="src_{{ g.id }}_section" value="{{ s.slug }}"{% if s.checked %} checked{% endif %}> {{ s.label }}</label>{% endfor %}
       </div>
       <div class="form-grid">
-        <div class="field"><label for="cat-{{ g.id }}">Only categories / genres / libraries (comma-separated, empty = all)</label>
+        <div class="field">
+          {% if g.category_picks %}
+          <details class="expander"{% if g.category_picks|selectattr("checked")|list %} open{% endif %}>
+            <summary>Only these categories / genres / libraries ({{ g.category_picks|selectattr("checked")|list|length }} selected, none = all)</summary>
+            <div class="check-grid">{% for c in g.category_picks %}<label><input type="checkbox" name="src_{{ g.id }}_category_pick" value="{{ c.value }}"{% if c.checked %} checked{% endif %}> {{ c.value }}</label>{% endfor %}</div>
+          </details>
+          {% endif %}
+          <label for="cat-{{ g.id }}">{{ "Other categories" if g.category_picks else "Only categories / genres / libraries" }} (comma-separated, empty = all)</label>
           <input id="cat-{{ g.id }}" name="src_{{ g.id }}_categories" maxlength="2000" value="{{ g.categories }}" placeholder="e.g. Anime, Documentary"></div>
         <div class="field"><label for="max-{{ g.id }}">Max items per section</label>
           <input id="max-{{ g.id }}" name="src_{{ g.id }}_max_items" type="number" min="1" max="50" value="{{ g.max_items }}"></div>
@@ -87,14 +94,26 @@
       {% for d in destinations %}<label><input type="checkbox" name="destination" value="{{ d.id }}"{% if d.checked %} checked{% endif %}> {{ d.name }} <span class="muted small">{{ d.format }}{% if not d.enabled %} · disabled{% endif %}</span></label>{% endfor %}
     </div>
     {% else %}<p class="muted">No destinations yet: <a href="/destinations">add one</a>.</p>{% endif %}
-    <details{% if n.audience_id %} open{% endif %}>
-      <summary>Resend audience broadcast (optional)</summary>
+    <details{% if n.segment_id %} open{% endif %}>
+      <summary>Resend segment broadcast (optional)</summary>
+      {% if resend_api.hint %}<p class="notice notice-info small">{{ resend_api.hint }}</p>{% endif %}
       <div class="form-grid">
         <div class="field"><label for="audience_destination">Send as (Resend destination)</label>
           <select id="audience_destination" name="audience_destination"><option value="">—</option>{% for d in resend %}<option value="{{ d.id }}"{% if d.id == n.audience_destination %} selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></div>
-        <div class="field"><label for="audience_id">Audience id</label><input id="audience_id" name="audience_id" maxlength="100" value="{{ n.audience_id or '' }}" placeholder="78261eea-8f8b-4381-83c6-79fa7120f1cf"></div>
+        {% set known_segment = n.segment_id and n.segment_id in resend_api.segment_ids %}
+        {% set known_topic = n.topic_id and n.topic_id in resend_api.topic_ids %}
+        {% if resend_api.segments %}
+        <div class="field"><label for="segment_id">Segment</label>
+          <select id="segment_id" name="segment_id"><option value="">—</option>{% for sg in resend_api.segments %}<option value="{{ sg.id }}"{% if sg.id == n.segment_id %} selected{% endif %}>{{ sg.label }}</option>{% endfor %}</select></div>
+        {% endif %}
+        <div class="field"><label for="segment_manual">{{ "…or segment id" if resend_api.segments else "Segment id" }}</label><input id="segment_manual" name="segment_manual" maxlength="64" value="{{ n.segment_id if (n.segment_id and not known_segment) else '' }}" placeholder="78261eea-8f8b-4381-83c6-79fa7120f1cf"></div>
+        {% if resend_api.topics %}
+        <div class="field"><label for="topic_id">Topic (optional)</label>
+          <select id="topic_id" name="topic_id"><option value="">— none —</option>{% for t in resend_api.topics %}<option value="{{ t.id }}"{% if t.id == n.topic_id %} selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></div>
+        {% endif %}
+        <div class="field"><label for="topic_manual">{{ "…or topic id" if resend_api.topics else "Topic id (optional)" }}</label><input id="topic_manual" name="topic_manual" maxlength="64" value="{{ n.topic_id if (n.topic_id and not known_topic) else '' }}"></div>
       </div>
-      <p class="hint small muted">Resend sends one broadcast to every contact of the audience (with their unsubscribe link).</p>
+      <p class="hint small muted">Resend sends one broadcast to every subscribed contact of the segment (with their unsubscribe link). With a topic, only contacts subscribed to that topic receive it.</p>
     </details>
   </fieldset>
 

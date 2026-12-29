@@ -501,3 +501,91 @@ async fn xmpp_requires_starttls_offer() {
     let out = n.send(&Transport::for_tests(), &msg()).await;
     assert!(matches!(&out, Outcome::Rejected { reason } if reason.contains("STARTTLS")), "{out:?}");
 }
+
+/// Per-protocol refusals (auth failures, error statuses) map to failures.
+#[tokio::test]
+async fn upstream_refusals() {
+    // SMPP: bind_transmitter_resp with ESME_RINVPASWD / ESME_RTHROTTLED.
+    for (status, transient) in [(0x0Eu32, false), (0x58, true)] {
+        let (l, port) = listener().await;
+        tokio::spawn(async move {
+            let (mut s, _) = l.accept().await.expect("accept");
+            let (cmd, seq, _) = smpp_read(&mut s).await;
+            let mut out = Vec::new();
+            for v in [16u32, cmd | 0x8000_0000, status, seq] {
+                out.extend_from_slice(&v.to_be_bytes());
+            }
+            s.write_all(&out).await.expect("reply");
+        });
+        let n = parse(&format!("smpp://esme:SmppPw@127.0.0.1:{port}/15551234567/15557654321")).expect("parse");
+        let out = n.send(&Transport::for_tests(), &msg()).await;
+        assert_eq!(matches!(out, Outcome::Transient { .. }), transient, "smpp {status:#x}: {out:?}");
+        assert_eq!(matches!(out, Outcome::Rejected { .. }), !transient, "smpp {status:#x}: {out:?}");
+    }
+
+    // AMQP: broker drops the connection after bad PLAIN credentials.
+    let (l, port) = listener().await;
+    tokio::spawn(async move {
+        let (mut s, _) = l.accept().await.expect("accept");
+        let mut hdr = [0u8; 8];
+        s.read_exact(&mut hdr).await.expect("protocol header");
+        let mut start = vec![0, 9, 0, 0, 0, 0];
+        start.extend_from_slice(&5u32.to_be_bytes());
+        start.extend_from_slice(b"PLAIN");
+        start.extend_from_slice(&5u32.to_be_bytes());
+        start.extend_from_slice(b"en_US");
+        amqp_method(&mut s, 0, 10, 10, &start).await;
+        let _ = amqp_read(&mut s).await;
+    });
+    let n = parse(&format!("amqp://rabbit:BadS3cret@127.0.0.1:{port}/alerts")).expect("parse");
+    let out = n.send(&Transport::for_tests(), &msg()).await;
+    assert!(matches!(&out, Outcome::Rejected { reason } if !reason.contains("BadS3cret")), "amqp: {out:?}");
+
+    // IRC: 464 Password incorrect.
+    let (l, port) = listener().await;
+    tokio::spawn(async move {
+        let (mut s, _) = l.accept().await.expect("accept");
+        let mut buf = Vec::new();
+        read_to(&mut s, &mut buf, "USER ").await;
+        let _ = s.write_all(b":srv 464 bot :Password incorrect\r\n").await;
+        let _ = s.read(&mut [0u8; 256]).await;
+    });
+    let n = parse(&format!("irc://bot:IrcS3cret@127.0.0.1:{port}/#ops")).expect("parse");
+    let out = n.send(&Transport::for_tests(), &msg()).await;
+    assert!(matches!(&out, Outcome::Rejected { reason } if reason.contains("Password incorrect")), "irc: {out:?}");
+
+    // XMPP: SASL <failure/>.
+    let (l, port) = listener().await;
+    tokio::spawn(async move {
+        let (mut s, _) = l.accept().await.expect("accept");
+        let mut buf = Vec::new();
+        read_to(&mut s, &mut buf, "<stream:stream").await;
+        let _ = s
+            .write_all(
+                b"<stream:stream xmlns:stream='http://etherx.jabber.org/streams' version='1.0'><stream:features>\
+                  <mechanisms xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><mechanism>PLAIN</mechanism></mechanisms>\
+                  </stream:features>",
+            )
+            .await;
+        read_to(&mut s, &mut buf, "</auth>").await;
+        let _ = s.write_all(b"<failure xmlns='urn:ietf:params:xml:ns:xmpp-sasl'><not-authorized/></failure>").await;
+        let _ = s.read(&mut [0u8; 256]).await;
+    });
+    let n = parse(&format!("xmpp://bot:XmppS3cret@127.0.0.1:{port}/alice@example.com")).expect("parse");
+    let out = n.send(&Transport::for_tests(), &msg()).await;
+    assert!(matches!(&out, Outcome::Rejected { reason } if reason.contains("authentication")), "xmpp: {out:?}");
+
+    // APRS-IS: unverified login.
+    let (l, port) = listener().await;
+    tokio::spawn(async move {
+        let (mut s, _) = l.accept().await.expect("accept");
+        s.write_all(b"# aprsc 2.1.14\r\n").await.expect("banner");
+        let mut buf = Vec::new();
+        read_to(&mut s, &mut buf, "\r\n").await;
+        let _ = s.write_all(b"# logresp N0CALL unverified, server T2TEST\r\n").await;
+        let _ = s.read(&mut [0u8; 256]).await;
+    });
+    let n = super::aprs::parse_at("aprs://n0call:12345@w1aw", "127.0.0.1", port).expect("parse");
+    let out = n.send(&Transport::for_tests(), &msg()).await;
+    assert!(matches!(&out, Outcome::Rejected { reason } if reason.contains("passcode")), "aprs: {out:?}");
+}

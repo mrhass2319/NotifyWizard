@@ -81,7 +81,7 @@ Yes. Since v0.2.0 the connector accepts ntfy publishes on `/ntfy/<topic>`, and s
 <details>
 <summary><strong>Can NotifyWizard send a weekly "what's new" email?</strong></summary>
 
-Yes: see [Newsletters](Newsletters). It reads Sonarr, Radarr, Lidarr, Audiobookshelf, BookOrbit and Shelfmark and sends a digest on a daily, weekly or monthly schedule, to any destination or as a Resend broadcast.
+Yes: see [Newsletters](Newsletters). It reads Sonarr, Radarr, Lidarr, Audiobookshelf, BookOrbit, Shelfmark and Questarr and sends a digest on a daily, weekly or monthly schedule, to any destination or as a Resend broadcast.
 </details>
 
 <details>
@@ -105,7 +105,19 @@ Private and reserved addresses are blocked by default (SSRF protection). Enable 
 <details>
 <summary><strong>Do I need a Resend account?</strong></summary>
 
-Only for email delivery through the Resend API. Apprise's `mailto://`/`mailtos://` SMTP URLs work without Resend. See [Destinations](Destinations#email-with-resend).
+Only for email delivery through the Resend API. Apprise's `mailto://`/`mailtos://` SMTP URLs work without Resend. See [Resend](Resend).
+</details>
+
+<details>
+<summary><strong>Can I email a group without everyone seeing each other's address?</strong></summary>
+
+Yes, since v0.3.0. Point a Resend destination at a [recipient list](Resend#recipient-lists) or a Resend segment: each recipient gets their own email (up to 1000 per delivery). Manual recipients still share one email.
+</details>
+
+<details>
+<summary><strong>Can NotifyWizard tell me when an app, connector or destination stops working?</strong></summary>
+
+Yes, since v0.3.0: turn on [Health Notifications](Health-Notifications) in **Settings**. You get one message when something breaks (after repeated failures) and one when it recovers.
 </details>
 
 ## HTTPS and access

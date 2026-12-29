@@ -11,7 +11,7 @@ use anyhow::{bail, Context};
 use chrono::Utc;
 use secrecy::SecretString;
 use serde::Deserialize;
-use shared_types::{SourceConfig, SourceStatus};
+use shared_types::{SourceConfig, SourceMetadata, SourceStatus};
 use url::{Host, Url};
 
 use crate::identity::LocalSecrets;
@@ -189,6 +189,8 @@ pub type SourceMap = HashMap<String, Arc<ActiveSource>>;
 pub struct Registry {
     sources: RwLock<Arc<SourceMap>>,
     status: Mutex<HashMap<String, SourceStatus>>,
+    /// Cached lookup metadata per source (refreshed by the poller).
+    metadata: Mutex<HashMap<String, Arc<SourceMetadata>>>,
     /// Ingest/webhook attempts with an unknown key or bad credentials.
     unknown_key_rejections: AtomicU64,
 }
@@ -252,6 +254,14 @@ impl Registry {
         });
     }
 
+    pub fn set_metadata(&self, id: &str, meta: SourceMetadata) {
+        self.metadata.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_owned(), Arc::new(meta));
+    }
+
+    pub fn metadata(&self, id: &str) -> Option<Arc<SourceMetadata>> {
+        self.metadata.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned()
+    }
+
     pub fn record_poll_error(&self, id: &str, error: String) {
         self.with_status(id, |s| {
             s.reachable = false;
@@ -265,12 +275,15 @@ impl Registry {
         let sources = self.snapshot();
         let mut map = self.status.lock().unwrap_or_else(|e| e.into_inner());
         map.retain(|id, _| sources.contains_key(id));
+        let mut meta = self.metadata.lock().unwrap_or_else(|e| e.into_inner());
+        meta.retain(|id, _| sources.contains_key(id));
         let mut out: Vec<SourceStatus> = sources
             .values()
             .map(|src| {
                 let mut st = map.get(&src.cfg.id).cloned().unwrap_or_default();
                 st.source_id = src.cfg.id.clone();
                 st.capabilities = adapters::capabilities(src.cfg.app);
+                st.metadata = meta.get(&src.cfg.id).map(|m| m.for_hub()).filter(|m| !m.is_empty());
                 st
             })
             .collect();

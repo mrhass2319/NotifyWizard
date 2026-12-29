@@ -33,13 +33,13 @@ The release archive is `notifywizard-<version>-linux-<arch>.tar.gz`. It contains
 
 ```bash
 # from your workstation
-scp dist/notifywizard-0.2.1-linux-x86_64.tar.gz dist/SHA256SUMS user@server:/tmp/
+scp dist/notifywizard-0.3.0-linux-x86_64.tar.gz dist/SHA256SUMS user@server:/tmp/
 
 # on the server
 cd /tmp
 sha256sum -c --ignore-missing SHA256SUMS        # must print: OK
-tar xzf notifywizard-0.2.1-linux-x86_64.tar.gz
-cd notifywizard-0.2.1-linux-x86_64
+tar xzf notifywizard-0.3.0-linux-x86_64.tar.gz
+cd notifywizard-0.3.0-linux-x86_64
 ./notifywizard-linux-x86_64 version               # sanity check
 ```
 
@@ -278,6 +278,16 @@ sudo ufw allow from 192.168.1.0/24 to any port 8090 proto tcp
 | Key rotation | 1) `notifywizard genkey hub2`; 2) put it **first** in `hub.keys` with the old key after it on the same line, comma-separated: `hub2:…,hub1:…`; 3) `systemctl stop notifywizard-hub`; 4) `sudo NOTIFYWIZARD_MASTER_KEYS_FILE=/etc/notifywizard/hub.keys notifywizard rekey /var/lib/notifywizard/hub`; 5) remove `hub1` from the file; 6) start the service. The connector works the same way, using the store dir `/var/lib/notifywizard/connector/store`. |
 | Revoke a connector | **Connections → Revoke**. Then enroll it again with a new token, wiping `/var/lib/notifywizard/connector` first. |
 | Uninstall | `sudo ./install.sh --uninstall` (keeps config and data); then `sudo rm -rf /etc/notifywizard /var/lib/notifywizard && sudo userdel notifywizard` |
+
+### Upgrading to 0.3.0
+
+1. Download and verify the 0.3.0 tarball (§2) and replace the binary on **every** host, or re-run `sudo ./install.sh` from the new tarball, as for 0.2.0 below.
+2. Restart both roles: `sudo systemctl restart notifywizard-hub notifywizard-connector`.
+
+- **No data migration**, and **no new environment variables or `connector.toml` keys**. New settings and fields (health notifications, recipient lists, a Resend destination's recipients mode, a newsletter's segment/topic) get defaults. Newsletters saved with `audience_id` keep working.
+- **Upgrade the hub and every connector.** App discovery (version, tags, profiles, genres…), the new app health checks, and source/app health notifications run on the connector. Older connectors still work with a 0.3.0 hub, without these features.
+- **Health notifications are off** until you enable them in *Settings → Health notifications*. Existing catch-all rules don't receive them.
+- For the Resend pickers, the `/resend` page and **Register webhook**, use a full-access Resend API key and an `https` `NOTIFYWIZARD_PUBLIC_URL`. Sending-only keys keep working with manual entry.
 
 ### Upgrading to 0.2.1
 

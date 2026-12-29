@@ -81,7 +81,7 @@ Workspace data is reachable only with a workspace ID taken from an authorized se
 ## Secrets handling
 
 - **Upstream app credentials** (API keys, webhook passwords, ingest keys) are sealed on submit to the connector's X25519 public key. The hub stores only the sealed blob; the connector decrypts them and holds them **in memory only**.
-- **Destination URLs, the Resend API key and webhook secret** are write-only in the UI.
+- **Destination URLs, the Resend API key and webhook secret** are write-only in the UI. *v0.3.0:* **Register webhook** (admin only) stores the signing secret returned by Resend directly, encrypted, and records `settings.secret_changed` in the audit log. Recipient lists are stored encrypted like other records.
 - **Tokens** (sessions, invites, enrolments, connectors) are stored only as SHA-256 hashes.
 - **Logs** never contain secrets or webhook/payload bodies.
 
@@ -98,6 +98,8 @@ Workspace data is reachable only with a workspace ID taken from an authorized se
 - Upstream error text is never forwarded verbatim. Since v0.2.1, a 403 reason is cut to 160 characters, control characters are removed, and URLs, e-mail addresses and token-like words are replaced by `[redacted]`. Failed qBittorrent logins pause further attempts for 15 minutes.
 - Ingest diagnostics carry only counts, timestamps and fixed reason strings, never payloads or keys.
 - Events never contain filesystem paths, API keys or email addresses.
+- **Metadata discovery** *(v0.3.0)* uses read-only `GET`s on the same pinned, size-capped client. Each list is bounded to 200 values of at most 100 characters, with control characters stripped and duplicates removed. Id → name maps stay on the connector.
+- **Health transitions** *(v0.3.0)* carry a sanitized reason: words containing `://` or `@` become `[redacted]`, control characters are removed, and the text is capped (200 characters for hub-side reasons).
 
 ## SSRF-safe egress
 
@@ -114,6 +116,14 @@ See [Destinations → Private-network targets](Destinations#private-network-targ
 
 - Per-workspace hourly send quota (default 500).
 - Resend sends use idempotency keys; Resend webhooks are Svix-verified (5-minute tolerance) and de-duplicated.
+- *v0.3.0:* list and segment destinations send **one email per recipient** (batch API), so recipients never see each other. Each batch chunk's idempotency key includes a hash of its recipients, so a changed segment never reuses a key. A 409 conflict is retried, never assumed delivered. Unsubscribed and suppressed contacts are skipped, with at most 1000 recipients.
+
+### Resend API calls *(v0.3.0)*
+
+- Resend ids from forms or API responses (segments, topics, webhooks, broadcasts, contacts) are **validated** before they are used in a URL path. Invalid ids are rejected or dropped.
+- Listings use cursor pagination bounded to **20 pages and 1000 items**. Account loads are time-boxed (20 s) and cached per workspace and key (60 s; contacts and suppressions 5 min).
+- Webhook registration only accepts an `https` endpoint without credentials, valid event names, and a `whsec_…` signing secret.
+- A sending-only key is detected (`restricted_api_key`) and degrades to manual entry instead of failing.
 - Ambiguous Apprise outcomes are marked `unknown` and never retried automatically, avoiding duplicate sends.
 - Every change is recorded in a per-workspace **audit log**: logins, invites, secret changes, replays, and every create/update/delete.
 
@@ -149,6 +159,8 @@ systemd-analyze security notifywizard-hub
 | Language | 100% Rust; workspace lint `unsafe_code = "forbid"` |
 | TLS | rustls only; `openssl-sys` and `native-tls` are **banned** in `deny.toml` |
 | CI | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --locked`, end-to-end smoke tests (plain and TLS, since v0.2.1 also with the real Python Apprise client, hash-pinned via `pip --require-hashes`), shellcheck, CodeQL (test code, fuzz targets and scripts excluded via `.github/codeql/codeql-config.yml`), dependency review and OpenSSF Scorecard; actions pinned by commit SHA, runners hardened with `step-security/harden-runner`. `main` requires the status checks to pass |
+| Tests *(v0.3.0)* | Contract tests for every apprise-rs service (214) against a local mock server, with a guard that fails when a service lacks one; `wiremock` tests for every resend-client endpoint; adapter endpoint tests for the new health and metadata APIs |
+| Review *(v0.3.0)* | A security review of the release, including a black-box probe of a running hub (`scripts/blackbox_probe.py`: unauthenticated access, CSRF, roles, XSS/header injection, caps, path tricks, body limits, headers, log hygiene) |
 | Fuzzing | *(v0.2.1)* cargo-fuzz (libFuzzer) targets in `fuzz/`: `apprise_ingest`, `apprise_url`, `ntfy_parse`, `template_render`. The `fuzz` workflow runs them weekly and on demand, and uploads crash artifacts |
 | `cargo deny` | RustSec advisories (yanked crates denied), license allow-list, unknown registries and git sources denied, wildcard dependencies denied |
 | Releases | `release` workflow on `v*` tags (tag must match the Cargo version): tests, static musl build, `SHA256SUMS`, SPDX SBOM, build provenance and SBOM attestations (Sigstore) |

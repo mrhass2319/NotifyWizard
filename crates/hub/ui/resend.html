@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Resend account{% endblock %}
+{% block content %}
+{% import "macros.html" as m %}
+<div class="page-header">
+  <div>
+    {{ m.back("/destinations", "Destinations") }}
+    <h1>Resend account</h1>
+    <p class="subtitle">Domains, senders, segments and webhook status, read from the Resend API (refreshed at most once a minute).</p>
+  </div>
+  <div class="actions">
+    {% if has_key %}<a class="btn btn-ghost" href="/resend?refresh=1">Refresh</a>{% endif %}
+    <a class="btn btn-ghost" href="/recipient-lists">Recipient lists ({{ recipient_lists }})</a>
+  </div>
+</div>
+
+{% if not has_key %}
+<p class="notice notice-info">Save a Resend API key in <a href="/settings">Settings</a> to see your account here.</p>
+{% else %}
+{% for h in health %}<p class="notice {{ 'notice-info' if h.level == 'info' else 'notice-warn' }}">{{ m.badge(h.level) }} {{ h.message }}{% if h.wiki %} <a href="{{ h.wiki }}" rel="noreferrer noopener" target="_blank">Docs</a>{% endif %}</p>{% endfor %}
+{% if account and account.restricted %}
+<p class="notice notice-info">{{ restricted_hint }}</p>
+{% elif account and account.usable %}
+
+<div class="grid-2">
+<section class="card">
+  <h2>Webhook</h2>
+  <p class="small">Endpoint for this hub: <code class="break">{{ webhook_url }}</code></p>
+  {% if account.hub_webhook %}
+  <p>{{ m.badge("ok", "registered") }} {% if secret_stored %}{{ m.badge("ok", "signing secret stored") }}{% else %}{{ m.badge("warn", "signing secret missing") }}{% endif %}</p>
+  {% elif account.webhooks_loaded %}
+  <p>{{ m.badge("warn", "not registered") }} Delivery status (delivered, bounced…) will not update without it.</p>
+  {% else %}
+  <p class="muted small">Webhooks could not be listed.</p>
+  {% endif %}
+  {% if is_admin and (not account.hub_webhook or not secret_stored) %}
+  {% if https_origin %}
+  {{ m.post_button("/resend/webhook", csrf, "Register webhook" if not account.hub_webhook else "Store signing secret", "btn btn-primary") }}
+  <p class="help">Creates the webhook in Resend (or reuses the existing one) and stores its signing secret encrypted.</p>
+  {% else %}
+  <p class="help">Resend only delivers to https URLs; set NOTIFYWIZARD_PUBLIC_URL to an https address to register automatically.</p>
+  {% endif %}
+  {% endif %}
+  {% if account.webhooks %}
+  <details><summary class="small">All webhooks ({{ account.webhooks|length }})</summary>
+    <ul class="plain small">{% for w in account.webhooks %}<li><code class="break">{{ w.endpoint }}</code> {{ m.badge("enabled" if w.status == "enabled" else "warn", w.status) }}{% if w.is_hub %} <span class="chip">this hub</span>{% endif %}<br><span class="muted">{{ w.events }}</span></li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Last 7 days</h2>
+  {% if account.metrics %}
+  <dl class="small">{% for x in account.metrics %}<dt>{{ x.name }}</dt><dd>{{ x.value }}</dd>{% endfor %}</dl>
+  {% else %}<p class="muted small">Delivery metrics are not available for this account.</p>{% endif %}
+  {% if activity and activity.suppressions is not none %}<p class="small">Suppressed addresses: {{ activity.suppressions }}</p>{% endif %}
+</section>
+</div>
+
+<section class="card">
+  <h2>Domains</h2>
+  {% if account.domains %}
+  <div class="table-wrap"><table>
+    <thead><tr><th scope="col">Domain</th><th scope="col">Status</th><th scope="col">Sending</th><th scope="col">Receiving</th><th scope="col">Region</th></tr></thead>
+    <tbody>{% for d in account.domains %}<tr><td class="mono">{{ d.name }}</td><td>{{ m.badge("ok" if d.verified else "warn", d.status) }}</td><td class="small">{{ d.sending or "enabled" }}</td><td class="small">{{ d.receiving or "—" }}</td><td class="small">{{ d.region or "" }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="muted small">No domains. Add and verify one in the Resend dashboard.</p>{% endif %}
+</section>
+
+<div class="grid-2">
+<section class="card">
+  <h2>Inboxes</h2>
+  {% if account.inboxes %}<ul class="plain small">{% for i in account.inboxes %}<li class="mono">{{ i.sender }}</li>{% endfor %}</ul>
+  {% elif account.inboxes_loaded %}<p class="muted small">No inboxes.</p>
+  {% else %}<p class="muted small">Inboxes could not be listed.</p>{% endif %}
+</section>
+<section class="card">
+  <h2>Topics</h2>
+  {% if account.topics %}<ul class="plain small">{% for t in account.topics %}<li><strong>{{ t.name }}</strong>{% if t.default %} <span class="chip">{{ t.default }}</span>{% endif %}{% if t.description %}<br><span class="muted">{{ t.description }}</span>{% endif %}</li>{% endfor %}</ul>
+  {% elif account.topics_loaded %}<p class="muted small">No topics.</p>
+  {% else %}<p class="muted small">Topics could not be listed.</p>{% endif %}
+</section>
+</div>
+
+<section class="card">
+  <h2>Segments</h2>
+  {% if account.segments %}
+  <div class="table-wrap"><table>
+    <thead><tr><th scope="col">Segment</th><th scope="col">Contacts</th><th scope="col">Subscribed</th><th scope="col">Id</th></tr></thead>
+    <tbody>{% for s in account.segments %}<tr><td>{{ s.name }}</td><td>{{ s.all if s.all is not none else "—" }}</td><td>{{ s.subscribers if s.subscribers is not none else "—" }}</td><td class="mono small">{{ s.id }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {% elif account.segments_loaded %}<p class="muted small">No segments.</p>
+  {% else %}<p class="muted small">Segments could not be listed.</p>{% endif %}
+</section>
+
+{% if activity %}
+<div class="grid-2">
+<section class="card">
+  <h2>Recent emails</h2>
+  {% if activity.emails %}<ul class="plain small">{% for e in activity.emails %}<li>{{ m.badge(e.status) }} {{ e.subject or "(no subject)" }} <span class="muted">→ {{ e.to }}</span></li>{% endfor %}</ul>
+  {% else %}<p class="muted small">None.</p>{% endif %}
+</section>
+<section class="card">
+  <h2>Recent broadcasts</h2>
+  {% if activity.broadcasts %}<ul class="plain small">{% for b in activity.broadcasts %}<li>{{ m.badge(b.status) }} {{ b.name or "(unnamed)" }} <span class="muted">{{ b.sent_at or b.created_at or "" }}</span></li>{% endfor %}</ul>
+  {% else %}<p class="muted small">None.</p>{% endif %}
+</section>
+</div>
+{% endif %}
+{% endif %}
+{% endif %}
+{% endblock %}

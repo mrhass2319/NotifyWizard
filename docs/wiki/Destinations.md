@@ -129,25 +129,14 @@ A destination test that fails with `blocked private address` or `not in the appr
 
 ## Email with Resend
 
-1. Create a Resend account, verify your sending domain, and create an API key.
-2. In NotifyWizard **Settings**, enter the **Resend API key** and the **webhook signing secret** (both write-only).
-3. In Resend, add a webhook endpoint pointing at:
+The full guide is on the **[Resend](Resend)** page. In short:
 
-   ```text
-   <public url>/webhooks/resend/<workspace_id>
-   ```
+1. Create a Resend account, verify your sending domain, and create an API key. A **full-access** key enables the pickers; a sending-only key works with manual entry.
+2. In NotifyWizard **Settings**, enter the **Resend API key** (write-only).
+3. On **Destinations → Resend account overview** (`/resend`), click **Register webhook** *(v0.3.0)*. Or add the webhook `<public url>/webhooks/resend/<workspace_id>` in Resend yourself and paste its signing secret into Settings.
+4. **Destinations → Add email (Resend)**: pick the sender (an inbox, or a local part plus a verified domain), the recipients (manual, a [recipient list](Resend#recipient-lists), or a Resend segment with an optional topic) and an optional reply-to.
 
-   The exact URL is shown on the Settings page.
-4. **Destinations → New → Resend**: set *From*, one or more *To* addresses, and optionally *Reply-To*.
-
-Behaviour:
-
-- Messages are sent as HTML + text with `Idempotency-Key` = delivery ID, so retries never produce duplicates.
-- Delivery, bounce and complaint statuses arrive through the webhook, are verified with their **Svix signature** (5-minute tolerance) and de-duplicated.
-- Errors are classified as *rejected* (no retry), *transient* (retry, honours `Retry-After`) or *unknown* (retry with the same idempotency key).
-
-> [!NOTE]
-> The Resend webhook endpoint must be reachable from the internet for status updates. Sending works without it.
+Lists and segments get one private email per recipient (batch API, at most 1000 recipients). Messages use idempotency keys, so retries never produce duplicates. Delivery statuses arrive through the Svix-verified webhook.
 
 ## Destination options
 

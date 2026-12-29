@@ -176,6 +176,7 @@ impl Fx {
                 from: "hub@example.test".into(),
                 to: vec!["me@example.test".into()],
                 reply_to: None,
+                recipients: Default::default(),
             },
             allow_sensitive: false,
             allow_remote_images: false,

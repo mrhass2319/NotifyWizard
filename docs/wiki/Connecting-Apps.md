@@ -252,10 +252,10 @@ Choose **Other app (Apprise / ntfy)**. This is an ingest-only source: generate a
 
 | App | Check |
 |---|---|
-| Sonarr, Radarr, Lidarr, Prowlarr, Whisparr | `{api}/system/status` + `{api}/health` (the app's own health warnings) |
+| Sonarr, Radarr, Lidarr, Prowlarr, Whisparr | `{api}/system/status` + `{api}/health` (the app's own health warnings). *v0.3.0:* `{api}/diskspace` (low disk: warning under 5 % **and** 20 GiB free, error under 1 GiB; mounts under 2 GiB ignored), `{api}/update` (update available), `{api}/system/task` (overdue scheduled tasks), and a warning for queue items stalled or flagged on 2 consecutive polls |
 | Seerr | `/api/v1/status` (update available) |
-| Bazarr | `/api/system/health` |
-| Audiobookshelf | `/ping` |
+| Bazarr | `/api/system/health`; *v0.3.0:* `/api/badges` (throttled subtitle providers) |
+| Audiobookshelf | `/ping`; *v0.3.0:* `/api/libraries` (notice when no library exists) |
 | Ombi | `/api/v1/Status` |
 | Unpackerr | `/api/history` |
 | Recyclarr | `/api/v1/sync/jobs` |
@@ -263,12 +263,43 @@ Choose **Other app (Apprise / ntfy)**. This is an ingest-only source: generate a
 | Shelfmark | `/api/status`, plus a permission probe of `/api/requests` |
 | qBittorrent | `/api/v2/transfer/info` (connected / firewalled / disconnected) and `/api/v2/sync/maindata` free disk space (warning under 10 GiB, error under 1 GiB) |
 | Soulseek (slskd) | `/api/v0/server` (connected / logged in), update notice from `/api/v0/application` |
-| JDownloader | The version check |
+| JDownloader | The version check; *v0.3.0:* `/downloadcontroller/getCurrentState` (notice when downloads are paused) and `/system/getSystemInfos` (warning at ≥ 90 % Java heap) |
 | Questarr | `/api/integration/ping` (key expired → error; expiring within 14 days → warning; `requests`-only scope → warning) and `/api/ready` (database and IGDB checks). Each poll also adds a notice such as "Library: 42 games (10 wanted, 30 owned, 2 completed)" |
 
-Messages are capped at 300 characters, and only `https` wiki links from the app are kept. Health checks need polling enabled.
+Messages are capped at 300 characters, and only `https` wiki links from the app are kept. Health checks need polling enabled. The optional v0.3.0 endpoints are skipped when an older app version answers 404 (or 403).
+
+To be **notified** when a source becomes unreachable, its credentials stop working, or a health warning appears or clears, turn on [Health Notifications](Health-Notifications).
 
 Since v0.2.1 a **401** shows as "upstream authentication failed (check the API key / credentials)". A **403** shows as "access denied by upstream: <reason>", with an **access denied** badge. The reason is a short, sanitized excerpt of the app's reply. See [Troubleshooting](Troubleshooting#authentication-failed-vs-access-denied).
+
+## Discovery and metadata
+
+*New in v0.3.0.* About every **30 minutes**, the connector reads lookup data from each polled source's API (read-only `GET`s). It uses it to:
+
+- show a **Discovered** panel on the source page: the app and version, the instance name, how many tags/profiles/genres… were found, and when they were refreshed;
+- fill the [rule field filters](Rules-and-Templates#field-filters) and the [newsletter category checkboxes](Newsletters#creating-a-newsletter);
+- resolve Servarr **tag and quality profile ids** in events to names (unknown tag ids show as `#<id>`).
+
+| App | APIs read |
+|---|---|
+| Sonarr, Radarr, Lidarr, Whisparr | `{api}/system/status` (app name, version, `instanceName`), `{api}/tag`, `{api}/indexer`, `{api}/qualityprofile`, `{api}/downloadclient` |
+| Prowlarr | `{api}/system/status`, `{api}/tag`, `{api}/indexer`, `{api}/applications` |
+| qBittorrent | `/api/v2/app/version`, `/api/v2/torrents/categories`, `/api/v2/torrents/tags` |
+| Audiobookshelf | `/status` (server version), `/api/libraries`, `/api/libraries/<id>/filterdata` (genres and tags) |
+| Seerr | `/api/v1/status` (version), `/api/v1/genres/movie`, `/api/v1/genres/tv` |
+| Bazarr | `/api/system/status` (version) |
+| Soulseek (slskd) | `/api/v0/application` (version) |
+| Questarr | `/api/integration/library` (genres) |
+
+Optional endpoints fall back to "empty" on 404, 403 or an unexpected payload, so older app versions keep working. Lists are bounded to **200 values** of at most **100 characters**. Id → name maps stay on the connector and are not sent to the hub.
+
+On the source form:
+
+- If the URL answers as a **different app** (for example a Radarr URL on a Sonarr source), the panel warns and links to creating the right kind of source.
+- Leave **Name** blank to use the instance name reported by the app (Servarr `instanceName`), or the app name before discovery. On an existing source, tick **Use the name reported by the app** to switch to it.
+
+> [!NOTE]
+> Discovery appears only after the connector's **first poll** of the source, so a new source's panel and pickers are empty until then. Connectors older than v0.3.0 send no metadata.
 
 ## API assumptions
 

@@ -291,7 +291,7 @@ async fn webhook(State(st): State<AppState>, Path(source_id): Path<String>, req:
         tracing::warn!(source_id = %src.cfg.id, %ip, "webhook signature missing or invalid");
         return reject(&st, &src, "invalid signature", unauthorized());
     }
-    let events = match adapters::parse_webhook(src.cfg.app, &src.cfg.id, &body) {
+    let mut events = match adapters::parse_webhook(src.cfg.app, &src.cfg.id, &body) {
         Ok(ev) => ev,
         Err(adapters::AdapterError::Unsupported(_)) => {
             return reject(&st, &src, "webhooks not supported for this app", error(StatusCode::NOT_FOUND, "not found"))
@@ -301,6 +301,11 @@ async fn webhook(State(st): State<AppState>, Path(source_id): Path<String>, req:
             return reject(&st, &src, "invalid payload", error(StatusCode::BAD_REQUEST, "invalid payload"));
         }
     };
+    if let Some(meta) = st.registry.metadata(&src.cfg.id) {
+        for e in &mut events {
+            adapters::enrich(e, &meta);
+        }
+    }
     let count = events.len();
     if let Err(e) = st.sink.enqueue(events).await {
         tracing::error!(source_id = %src.cfg.id, error = %e, "failed to queue webhook events");

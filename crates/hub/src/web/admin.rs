@@ -171,6 +171,7 @@ async fn settings_view(
     s: &Settings,
     error: Option<String>,
 ) -> AppResult {
+    let health = health_view(state, ctx, &s.health_notify).await?;
     let mut res = ui::page(
         state,
         ctx,
@@ -187,6 +188,7 @@ async fn settings_view(
             tls_ca_pem => state.tls_ca_pem.get(),
             tls_ca_fingerprint => state.tls_ca_pem.get().and_then(|p| tls_server::pem_fingerprint(p)),
             error => &error,
+            health => health,
         },
     )
     .await?;
@@ -194,6 +196,60 @@ async fn settings_view(
         *res.status_mut() = axum::http::StatusCode::UNPROCESSABLE_ENTITY;
     }
     Ok(res)
+}
+
+async fn health_view(state: &AppState, ctx: &AuthCtx, h: &HealthNotify) -> Result<minijinja::Value, AppError> {
+    let dests: Vec<Destination> = state.repo.ws_list(&ctx.ws).await?;
+    Ok(context! {
+        enabled => h.enabled,
+        categories => shared_types::health_category::ALL.iter().map(|&(slug, label)| context! {
+            slug => slug, label => label, checked => h.categories.iter().any(|c| c == slug),
+        }).collect::<Vec<_>>(),
+        destinations => dests.iter().map(|d| context! {
+            id => &d.id, name => &d.name, enabled => d.enabled, checked => h.destination_ids.contains(&d.id),
+        }).collect::<Vec<_>>(),
+    })
+}
+
+/// `POST /settings/health`: the "Send health notifications" opt-in (manages one rule).
+pub async fn health_save(State(state): State<AppState>, f: AuthForm) -> AppResult {
+    let ctx = &f.ctx;
+    ctx.require(Role::Admin)?;
+    let form = &f.form;
+    let mut s = state.repo.settings(&ctx.ws).await?;
+    let dests: Vec<Destination> = state.repo.ws_list(&ctx.ws).await?;
+    let categories: Vec<String> = shared_types::health_category::ALL
+        .iter()
+        .map(|(slug, _)| (*slug).to_owned())
+        .filter(|slug| form.all("health_category").contains(slug))
+        .collect();
+    let destination_ids: Vec<String> =
+        dests.iter().map(|d| d.id.clone()).filter(|id| form.all("health_destination").contains(id)).collect();
+    let h = HealthNotify { enabled: form.checked("health_enabled"), categories, destination_ids };
+    s.health_notify = h.clone();
+    let empty = HeaderMap::new();
+    if h.enabled && h.categories.is_empty() {
+        return settings_view(&state, ctx, &empty, &s, Some("Choose at least one kind of health notification.".into()))
+            .await;
+    }
+    if h.enabled && h.destination_ids.is_empty() {
+        return settings_view(&state, ctx, &empty, &s, Some("Choose where to send health notifications.".into())).await;
+    }
+    let mut cur = state.repo.settings(&ctx.ws).await?;
+    cur.health_notify = h.clone();
+    state.repo.put_settings(&ctx.ws, &cur).await?;
+    crate::health::apply_managed_rule(&state.repo, &ctx.ws, &h).await?;
+    state
+        .repo
+        .audit(
+            &ctx.ws,
+            ctx.uid(),
+            "settings.health_notify",
+            "settings",
+            &format!("enabled={} categories={}", h.enabled, h.categories.join("+")),
+        )
+        .await;
+    Ok(redirect_flash(&state, "/settings", "success", "Health notification settings saved."))
 }
 
 /// Normalize a host entry: lowercase hostname / IP, optional `:port`; no scheme or path.
@@ -276,6 +332,9 @@ pub async fn settings_save(State(state): State<AppState>, f: AuthForm) -> AppRes
         secret_changes.push("resend_webhook_secret set");
     }
     state.repo.put_settings(&ctx.ws, &s).await?;
+    if !secret_changes.is_empty() {
+        state.delivery.resend_cache.invalidate(&ctx.ws);
+    }
     state
         .repo
         .audit(

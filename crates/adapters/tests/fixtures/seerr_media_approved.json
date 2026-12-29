@@ -1,0 +1,25 @@
+{
+  "notification_type": "MEDIA_APPROVED",
+  "event": "Movie Request Approved",
+  "subject": "Dune: Part Two (2024)",
+  "message": "Follow the mythic journey of Paul Atreides...",
+  "image": "https://image.tmdb.org/t/p/w600_and_h900_bestv2/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg",
+  "media": {
+    "media_type": "movie",
+    "tmdbId": "693134",
+    "tvdbId": "",
+    "status": "PENDING",
+    "status4k": "UNKNOWN"
+  },
+  "request": {
+    "request_id": "31",
+    "requestedBy_email": "alice@example.com",
+    "requestedBy_username": "alice",
+    "requestedBy_avatar": "/avatarproxy/1",
+    "requestedBy_settings_discordId": "",
+    "requestedBy_settings_telegramChatId": ""
+  },
+  "issue": null,
+  "comment": null,
+  "extra": []
+}

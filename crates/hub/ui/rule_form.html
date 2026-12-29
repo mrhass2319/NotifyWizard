@@ -102,6 +102,24 @@
       </div>
       <p class="hint">None selected = any origin.</p>
     </fieldset>
+
+    <details class="expander"{% if filters_open %} open{% endif %}>
+      <summary>Field filters (tags, quality profiles, categories, genres…)</summary>
+      <p class="hint">Pick values discovered from your sources, or type others (comma-separated). Any listed value matches; every field you fill in must match. Values are refreshed by the connector about every 30 minutes.</p>
+      <div class="form-grid">
+      {% for f in field_filters %}
+        <div class="field">
+          <label for="ff-{{ f.field }}">{{ f.label }}</label>
+          {% if f.options %}
+          <select id="ff-{{ f.field }}" name="ff_{{ f.field }}" multiple size="{{ f.size }}">
+            {% for o in f.options %}<option value="{{ o.value }}"{% if o.selected %} selected{% endif %}>{{ o.label }}</option>{% endfor %}
+          </select>
+          {% endif %}
+          <input id="ff-{{ f.field }}-other" name="ff_{{ f.field }}_other" maxlength="2500" value="{{ f.other }}" placeholder="{{ 'Other values' if f.options else 'Values' }}, comma-separated" aria-label="{{ f.label }}: {{ 'other values' if f.options else 'values' }}">
+        </div>
+      {% endfor %}
+      </div>
+    </details>
   </section>
 
   <section class="card">

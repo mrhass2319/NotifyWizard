@@ -162,14 +162,15 @@ fn parse_form(form: &FormData, base: &Newsletter, sources: &[Source]) -> (Newsle
     n.destination_ids.sort();
     n.destination_ids.dedup();
     let aud_dest = form.text_or("audience_destination");
-    let aud_id = form.text_or("audience_id");
-    n.resend_audience = match (aud_dest.is_empty(), aud_id.is_empty()) {
-        (true, true) => None,
-        (false, false) => {
-            Some(nl::ResendAudience { destination_id: aud_dest, audience_id: util::truncate(&aud_id, 120) })
-        }
+    // Manual id wins over the API picker; `audience_id` is the pre-segment field name.
+    let pick = |keys: &[&str]| keys.iter().find_map(|k| form.text(k)).map(|v| util::truncate(&v, 120));
+    let segment = pick(&["segment_manual", "segment_id", "audience_id"]);
+    let topic = pick(&["topic_manual", "topic_id"]);
+    n.resend_audience = match (aud_dest.is_empty(), segment) {
+        (true, None) => None,
+        (false, Some(segment_id)) => Some(nl::ResendAudience { destination_id: aud_dest, segment_id, topic_id: topic }),
         _ => {
-            note(Err("For a Resend audience choose the sending destination and enter the audience id.".into()));
+            note(Err("For a Resend broadcast choose the sending destination and a segment.".into()));
             None
         }
     };
@@ -183,7 +184,11 @@ fn parse_form(form: &FormData, base: &Newsletter, sources: &[Source]) -> (Newsle
             .copied()
             .filter(|x| wanted.iter().any(|w| *w == x.slug()))
             .collect();
-        let raw_cats = form.get(&p("categories")).unwrap_or_default().to_owned();
+        let mut raw_cats = form.get(&p("categories")).unwrap_or_default().to_owned();
+        for pick in form.all(&p("category_pick")) {
+            raw_cats.push_str(", ");
+            raw_cats.push_str(&pick.replace(',', " "));
+        }
         let categories = if raw_cats.len() > 4 * MAX_FIELD {
             note(Err(format!("Categories for {} are too long.", s.name)));
             Vec::new()
@@ -211,6 +216,20 @@ fn parse_form(form: &FormData, base: &Newsletter, sources: &[Source]) -> (Newsle
     (n, err)
 }
 
+/// Genres, libraries, tags and download categories the connector discovered for `s`.
+fn category_suggestions(s: &Source) -> Vec<String> {
+    let Some(m) = s.status.as_ref().and_then(|st| st.metadata.as_ref()) else { return Vec::new() };
+    let mut out: Vec<String> = Vec::new();
+    for v in m.genres.iter().chain(&m.libraries).chain(&m.categories).chain(&m.tags) {
+        if !v.contains(',') && !out.iter().any(|o| o.eq_ignore_ascii_case(v)) {
+            out.push(v.clone());
+        }
+    }
+    out.sort_by_key(|v| v.to_lowercase());
+    out.truncate(shared_types::SourceMetadata::MAX_VALUES);
+    out
+}
+
 async fn form_page(
     state: &AppState,
     ctx: &AuthCtx,
@@ -234,12 +253,21 @@ async fn form_page(
                     context! { slug => sec.slug(), label => sec.label(), checked => checked }
                 })
                 .collect();
+            let chosen: Vec<String> = cfg.map(|c| c.categories.clone()).unwrap_or_default();
+            let known = category_suggestions(s);
+            let picks: Vec<_> = known
+                .iter()
+                .map(|v| context! { value => v, checked => chosen.iter().any(|c| c.eq_ignore_ascii_case(v)) })
+                .collect();
+            let other: Vec<&String> =
+                chosen.iter().filter(|c| !known.iter().any(|k| k.eq_ignore_ascii_case(c))).collect();
             context! {
                 id => &s.id, name => &s.name, app => s.app.display_name(), slug => s.app.slug(),
                 source_enabled => s.enabled,
                 enabled => cfg.map(|c| c.enabled).unwrap_or(false),
                 sections => sections,
-                categories => cfg.map(|c| c.categories.join(", ")).unwrap_or_default(),
+                category_picks => picks,
+                categories => other.iter().map(|c| c.as_str()).collect::<Vec<_>>().join(", "),
                 max_items => cfg.map(|c| c.max_items).unwrap_or(10),
             }
         })
@@ -294,6 +322,13 @@ async fn form_page(
         .filter(|d| matches!(d.kind, DestinationKind::Resend { .. }))
         .map(|d| context! { id => &d.id, name => &d.name })
         .collect();
+    let resend_api = if resend.is_empty() {
+        crate::web::resend::picker_context(None, false)
+    } else {
+        let settings = state.repo.settings(&ctx.ws).await?;
+        let acc = crate::resend_api::account(&state.delivery, &ctx.ws, &settings).await;
+        crate::web::resend::picker_context(acc.as_deref(), settings.resend_api_key.is_some())
+    };
     let runs = if n.id.is_empty() { Vec::new() } else { nl::list_runs(&state.repo, &ctx.ws, &n.id).await? };
     let run_rows: Vec<_> = runs.iter().map(run_row).collect();
     let frequencies: Vec<_> =
@@ -316,9 +351,11 @@ async fn form_page(
                 timezone => &n.schedule.timezone, lookahead_days => n.lookahead_days, skip_if_empty => n.skip_if_empty,
                 template => current_tpl, schedule => n.schedule.describe(),
                 audience_destination => n.resend_audience.as_ref().map(|a| a.destination_id.clone()),
-                audience_id => n.resend_audience.as_ref().map(|a| a.audience_id.clone()),
+                segment_id => n.resend_audience.as_ref().map(|a| a.segment_id.clone()),
+                topic_id => n.resend_audience.as_ref().and_then(|a| a.topic_id.clone()),
             },
             source_groups => groups, details => details, templates => tpl, destinations => dest_rows, resend => resend,
+            resend_api => resend_api,
             runs => run_rows, frequencies => frequencies, weekdays => weekdays, timezones => timezones,
             next_run => next, error => &error,
         },

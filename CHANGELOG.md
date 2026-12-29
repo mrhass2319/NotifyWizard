@@ -6,6 +6,69 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
+### Added
+- **Resend account page (`/resend`):** an overview of domains (verification, sending/receiving), inboxes, segments with contact and subscriber counts, topics, webhooks, 7-day email stats, recent emails and broadcasts, the suppression count, and Resend health checks. **Refresh** reloads the cached data (cached for 60 s).
+- **One-click "Register webhook"** (admin, https public URL, full-access key): creates the Resend webhook for `<public url>/webhooks/resend/<workspace_id>`, or adopts the existing one, and stores its signing secret encrypted.
+- **Recipient lists** (`/recipient-lists`): reusable lists of up to 1000 addresses, shared by Resend destinations.
+- **Resend destination pickers:**
+  - Sender: a Resend inbox, or a local part plus a verified domain (with an optional display name).
+  - Recipients: manual (up to 50), a recipient list, or a Resend segment with an optional topic.
+  - Reply-to: an inbox or any address.
+- **List and segment delivery:** one private email per recipient through `POST /emails/batch` (100 per call). Unsubscribed and suppressed contacts are skipped, and deliveries are capped at 1000 recipients. Each chunk has its own idempotency key bound to its recipients. A 409 idempotency conflict is retried, never assumed delivered. Webhook statuses of every per-recipient email map back to the delivery.
+- **Newsletter segment and topic dropdowns** for Resend broadcasts. Broadcasts can be limited to a topic. Newsletters saved with the old `audience_id` are still read.
+- **Sending-only Resend keys** keep working: the pickers fall back to manual entry, with a hint explaining why.
+- **Health notifications** (opt-in: *Settings → Health notifications*, which manages a rule named "Health notifications"). Each problem is announced once and each recovery once:
+  - connector offline / back online (no heartbeat for 5 minutes);
+  - source unreachable / reachable again, and authentication failed / access denied (after 2 failed polls in a row);
+  - app health warnings appearing / clearing (after 2 consecutive health checks);
+  - app update available (once per version);
+  - destination failing / recovered (3 consecutive failed deliveries);
+  - Resend account issues: domain, webhook, API key, bounce or complaint rate. These are checked every 10 minutes and announced after 2 failing checks.
+
+  The events carry `app`, `source_name`, `status`, `health_category`, `reason` (redacted), `since` and `downtime_minutes`. The built-in health templates show them.
+- **More app APIs** (read-only; optional endpoints fall back gracefully on 404):
+  - Sonarr, Radarr, Lidarr, Prowlarr, Whisparr:
+    - `system/status` (version, instance name);
+    - `diskspace` (low-disk warnings), `update` (update available) and `system/task` (overdue tasks);
+    - tag, quality profile, indexer and download client names;
+    - a warning for queue items that are stalled or flagged on 2 consecutive polls.
+    - Tag and quality profile ids in events are now shown as names.
+  - Prowlarr: linked applications.
+  - Bazarr: version and `/api/badges` (throttled subtitle providers).
+  - Audiobookshelf: libraries, server version, genres and tags (`/api/libraries/<id>/filterdata`); a notice when no library exists.
+  - qBittorrent: version, categories and tags.
+  - Seerr: version and movie/TV genres.
+  - JDownloader: `getCurrentState` (downloads paused) and `getSystemInfos` (Java heap ≥ 90 %).
+  - slskd and Questarr: version and genres.
+- **Less manual entry:**
+  - Rule builder **Field filters** (tags, quality profile, indexer, download client, download category, genre, library, health category). The multi-selects are filled from source metadata, and other values can be typed.
+  - Newsletter category checkboxes filled from source metadata.
+  - A **Discovered** panel on the source page: app, version, instance name and list sizes. It warns when the URL answers as a different app and offers the app-reported name. Metadata is refreshed by the connector about every 30 minutes and appears after its first poll.
+- **Tests:**
+  - contract tests for every apprise-rs service (214) against a local mock server, plus a guard that fails when a service has no contract case;
+  - wiremock tests for every resend-client endpoint;
+  - endpoint tests for the app adapters (health and metadata);
+  - a black-box security probe of a running hub (`scripts/blackbox_probe.py`), run in CI: 150+ checks covering every UI route.
+
+### Changed
+- "Audience" is now called **segment** throughout, following Resend's current API.
+- Catch-all rules (no event kinds selected) no longer receive NotifyWizard's own status events (events with a `health_category` field). Select the health event kinds to receive them; **Test rule** explains this.
+- The Settings page explains full-access vs sending-only Resend keys and links to the Resend account page.
+
+### Fixed
+
+- Questarr discovery now collects genres; it previously read the game library with the generic list reader and found none.
+- An oversized reply from JDownloader's optional state or system-info endpoints no longer fails the whole health check; the call is skipped like other failures.
+- Wiremock tests now cover every adapter upstream call (73 endpoints, with 401, 403, 404, 500, oversized and malformed replies), every apprise-rs service has a contract test, and every accepted webhook type has a fixture.
+
+### Security
+- Reviewed: Resend ids (segments, topics, webhooks, broadcasts) are validated before they are used in API paths. Webhook endpoints must be `https` without credentials, and signing secrets must look like `whsec_…`.
+- Resend listings are bounded to 20 pages and 1000 items. API calls on the hub side are cached and time-boxed (20 s).
+- Source metadata is bounded to 200 values of at most 100 characters per list; control characters are stripped. The connector keeps id → name maps to itself.
+- Health-event reasons are redacted: words containing URLs or `@` are replaced, and the text is capped at 200 characters.
+
 ## [0.2.1] - 2026-12-29
 
 ### Added
@@ -117,7 +180,8 @@ First public release of **NotifyWizard**.
 - **Packaging:** a single static `notifywizard` executable for Linux x86_64 and aarch64, an idempotent `install.sh` and hardened systemd units (exposure score 1.4).
 - **Supply chain:** CI (fmt, clippy, tests, end-to-end), cargo-deny, CodeQL, OpenSSF Scorecard, Dependabot, SHA-256 checksums, SPDX SBOM and build-provenance attestations for releases.
 
-[Unreleased]: https://github.com/mrhass2319/NotifyWizard/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/mrhass2319/NotifyWizard/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/mrhass2319/NotifyWizard/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/mrhass2319/NotifyWizard/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/mrhass2319/NotifyWizard/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/mrhass2319/NotifyWizard/compare/v0.1.0...v0.1.1

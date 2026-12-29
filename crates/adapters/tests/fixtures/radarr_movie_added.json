@@ -1,0 +1,31 @@
+{
+  "eventType": "MovieAdded",
+  "instanceName": "Radarr",
+  "applicationUrl": "https://radarr.example.org",
+  "movie": {
+    "id": 42,
+    "title": "Dune: Part Two",
+    "year": 2024,
+    "releaseDate": "2024-05-14",
+    "folderPath": "/movies/Dune Part Two (2024)",
+    "tmdbId": 693134,
+    "imdbId": "tt15239678",
+    "overview": "...",
+    "genres": [
+      "Science Fiction"
+    ],
+    "images": [
+      {
+        "coverType": "poster",
+        "url": "/MediaCover/1/poster.jpg?lastWrite=1",
+        "remoteUrl": "https://image.tmdb.org/t/p/original/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg"
+      }
+    ],
+    "tags": [],
+    "originalLanguage": {
+      "id": 1,
+      "name": "English"
+    }
+  },
+  "addMethod": "manual"
+}

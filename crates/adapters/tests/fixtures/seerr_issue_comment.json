@@ -1,0 +1,37 @@
+{
+  "notification_type": "ISSUE_COMMENT",
+  "event": "New Comment on Video Issue",
+  "subject": "Dune: Part Two (2024)",
+  "message": "Follow the mythic journey of Paul Atreides...",
+  "image": "https://image.tmdb.org/t/p/w600_and_h900_bestv2/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg",
+  "media": {
+    "media_type": "movie",
+    "tmdbId": "693134",
+    "tvdbId": "",
+    "status": "PENDING",
+    "status4k": "UNKNOWN"
+  },
+  "request": {
+    "request_id": "31",
+    "requestedBy_email": "alice@example.com",
+    "requestedBy_username": "alice",
+    "requestedBy_avatar": "/avatarproxy/1",
+    "requestedBy_settings_discordId": "",
+    "requestedBy_settings_telegramChatId": ""
+  },
+  "issue": {
+    "issue_id": "4",
+    "issue_type": "VIDEO",
+    "issue_status": "OPEN",
+    "reportedBy_email": "bob@example.com",
+    "reportedBy_username": "bob",
+    "reportedBy_avatar": ""
+  },
+  "comment": {
+    "comment_message": "Still broken",
+    "commentedBy_email": "carl@example.com",
+    "commentedBy_username": "carl",
+    "commentedBy_avatar": ""
+  },
+  "extra": []
+}

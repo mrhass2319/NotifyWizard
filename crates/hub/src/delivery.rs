@@ -4,7 +4,6 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use secrecy::SecretString;
 use shared_types::{NormalizedEvent, Severity};
 use templates::{RenderContext, Rendered, TemplateSet};
 use tokio::sync::Semaphore;
@@ -87,6 +86,8 @@ pub struct DeliveryCtx {
     pub quota: Arc<SendQuota>,
     /// Override the Resend API base URL (tests).
     pub resend_base_url: Option<String>,
+    /// Short-lived cache of Resend listings (pickers, segment contacts).
+    pub resend_cache: Arc<crate::resend_api::ResendCache>,
 }
 
 pub fn notify_type(sev: Severity) -> apprise_rs::NotifyType {
@@ -154,21 +155,36 @@ pub fn render_for(
 /// Send one rendered message to a destination.
 pub async fn send_rendered(
     ctx: &DeliveryCtx,
+    ws: &WorkspaceId,
     settings: &Settings,
     dest: &Destination,
     rendered: &Rendered,
     severity: Severity,
     idempotency_key: &str,
 ) -> SendResult {
+    send_rendered_with_ids(ctx, ws, settings, dest, rendered, severity, idempotency_key).await.0
+}
+
+/// Like [`send_rendered`], also returning every Resend email id (one per
+/// recipient for list / segment destinations).
+pub async fn send_rendered_with_ids(
+    ctx: &DeliveryCtx,
+    ws: &WorkspaceId,
+    settings: &Settings,
+    dest: &Destination,
+    rendered: &Rendered,
+    severity: Severity,
+    idempotency_key: &str,
+) -> (SendResult, Vec<String>) {
     match &dest.kind {
         DestinationKind::Apprise { url, .. } => {
             let notifier = match apprise_rs::parse(url) {
                 Ok(n) => n,
-                Err(e) => return SendResult::Rejected(format!("invalid Apprise URL: {e}")),
+                Err(e) => return (SendResult::Rejected(format!("invalid Apprise URL: {e}")), Vec::new()),
             };
             let transport = match apprise_rs::Transport::new(egress_policy(settings)) {
                 Ok(t) => t,
-                Err(e) => return SendResult::Rejected(format!("transport policy: {e}")),
+                Err(e) => return (SendResult::Rejected(format!("transport policy: {e}")), Vec::new()),
             };
             let info = notifier.service();
             let (body, format) = choose_body(rendered, info.supports_html, info.supports_markdown);
@@ -178,41 +194,120 @@ pub async fn send_rendered(
                 format,
                 notify_type: notify_type(severity),
             };
-            match notifier.send(&transport, &msg).await {
+            let r = match notifier.send(&transport, &msg).await {
                 apprise_rs::Outcome::Accepted { provider_id } => SendResult::Accepted { provider_id },
                 apprise_rs::Outcome::Rejected { reason } => SendResult::Rejected(reason),
                 apprise_rs::Outcome::Transient { reason, retry_after } => SendResult::Transient { reason, retry_after },
                 apprise_rs::Outcome::Unknown { reason } => SendResult::Unknown(reason),
-            }
+            };
+            (r, Vec::new())
         }
-        DestinationKind::Resend { from, to, reply_to } => {
-            let Some(key) = settings.resend_api_key.clone() else {
-                return SendResult::Rejected("Resend API key is not configured in Settings".into());
+        DestinationKind::Resend { from, to, reply_to, recipients } => {
+            let Some(client) = crate::resend_api::client(ctx, settings) else {
+                let msg = if settings.resend_api_key.is_none() {
+                    "Resend API key is not configured in Settings"
+                } else {
+                    "invalid Resend configuration"
+                };
+                return (SendResult::Rejected(msg.into()), Vec::new());
             };
-            let client = match resend_client::ResendClient::new(SecretString::from(key), ctx.resend_base_url.as_deref())
-            {
-                Ok(c) => c,
-                Err(e) => return SendResult::Rejected(e.message),
-            };
-            let email = resend_client::SendEmail {
+            let email = |to: Vec<String>, topic_id: Option<String>| resend_client::SendEmail {
                 from: from.clone(),
-                to: to.clone(),
+                to,
                 subject: rendered.subject.clone(),
                 html: rendered.html.clone(),
                 text: Some(rendered.text.clone()),
                 reply_to: reply_to.clone(),
+                topic_id,
             };
-            match client.send(&email, idempotency_key).await {
-                Ok(r) => SendResult::Accepted { provider_id: Some(r.id) },
-                Err(e) => match e.kind {
-                    resend_client::ErrorKind::Rejected => SendResult::Rejected(e.message),
-                    // Unknown is retried: the idempotency key makes this safe.
-                    resend_client::ErrorKind::Transient | resend_client::ErrorKind::Unknown => SendResult::Transient {
-                        reason: e.message,
-                        retry_after: e.retry_after_secs.map(Duration::from_secs),
-                    },
-                },
+            if *recipients == ResendRecipients::Manual {
+                return match client.send(&email(to.clone(), None), idempotency_key).await {
+                    Ok(r) => (SendResult::Accepted { provider_id: Some(r.id.clone()) }, vec![r.id]),
+                    Err(e) => (resend_failure(e), Vec::new()),
+                };
             }
+            let list = match crate::resend_api::expand_recipients(ctx, ws, settings, recipients).await {
+                Ok(l) => l,
+                Err(crate::resend_api::ExpandError::Rejected(r)) => return (SendResult::Rejected(r), Vec::new()),
+                Err(crate::resend_api::ExpandError::Transient(reason, after)) => {
+                    let retry_after = after.map(Duration::from_secs);
+                    return (SendResult::Transient { reason, retry_after }, Vec::new());
+                }
+            };
+            let topic = match recipients {
+                ResendRecipients::Segment { topic_id, .. } => topic_id.clone(),
+                _ => None,
+            };
+            send_batches(&client, &list, |r| email(vec![r.to_owned()], topic.clone()), idempotency_key).await
+        }
+    }
+}
+
+/// One email per recipient through `POST /emails/batch` (≤ 100 per call), so
+/// recipients never see each other. Each chunk has its own idempotency key
+/// (`{key}-b{n}-{recipients hash}`); retries resend every chunk and Resend
+/// replays the stored response for the ones already accepted. A 409 (key in
+/// flight or reused with another payload) is retried, never assumed delivered.
+async fn send_batches(
+    client: &resend_client::ResendClient,
+    recipients: &[String],
+    build: impl Fn(&str) -> resend_client::SendEmail,
+    idempotency_key: &str,
+) -> (SendResult, Vec<String>) {
+    let mut ids = Vec::new();
+    for (n, chunk) in recipients.chunks(resend_client::MAX_BATCH).enumerate() {
+        let emails: Vec<_> = chunk.iter().map(|r| build(r)).collect();
+        match client.send_batch(&emails, &batch_key(idempotency_key, n, chunk)).await {
+            Ok(mut chunk_ids) => ids.append(&mut chunk_ids),
+            // 409 means the same key is in flight or was used with a different payload;
+            // never assume the chunk was delivered. A retry with the same key replays the
+            // original response once the first request has completed.
+            Err(e) if e.status == Some(409) => {
+                return (
+                    SendResult::Transient {
+                        reason: "Resend reported an idempotency conflict; retrying".into(),
+                        retry_after: Some(Duration::from_secs(30)),
+                    },
+                    ids,
+                );
+            }
+            Err(e) => {
+                let mut r = resend_failure(e);
+                if !ids.is_empty() {
+                    if let SendResult::Rejected(m) = &r {
+                        r = SendResult::Rejected(format!(
+                            "{m} (after {} of {} emails were accepted)",
+                            ids.len(),
+                            recipients.len()
+                        ));
+                    }
+                }
+                return (r, ids);
+            }
+        }
+    }
+    let first = ids.first().cloned();
+    (SendResult::Accepted { provider_id: first }, ids)
+}
+
+/// Idempotency key of one batch chunk, bound to its exact recipients so a changed
+/// recipient set (e.g. a segment edited between retries) never reuses a key.
+fn batch_key(base: &str, n: usize, chunk: &[String]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for r in chunk {
+        h.update(r.as_bytes());
+        h.update([0]);
+    }
+    format!("{base}-b{n}-{}", &hex::encode(h.finalize())[..16])
+}
+
+fn resend_failure(e: resend_client::ResendError) -> SendResult {
+    match e.kind {
+        resend_client::ErrorKind::Rejected => SendResult::Rejected(e.message),
+        // Unknown is retried: the idempotency key makes this safe.
+        resend_client::ErrorKind::Transient | resend_client::ErrorKind::Unknown => {
+            SendResult::Transient { reason: e.message, retry_after: e.retry_after_secs.map(Duration::from_secs) }
         }
     }
 }
@@ -331,12 +426,21 @@ pub async fn process_entry(ctx: &DeliveryCtx, delivery_id: &str, entry: &OutboxE
         Err(e) => return dead(ctx, &ws, claimed, &e).await,
     };
     let idem = if claimed.replays == 0 { claimed.id.clone() } else { format!("{}-r{}", claimed.id, claimed.replays) };
-    let result = send_rendered(ctx, &settings, &dest, &rendered, stored.event.severity, &idem).await;
+    let (result, provider_ids) =
+        send_rendered_with_ids(ctx, &ws, &settings, &dest, &rendered, stored.event.severity, &idem).await;
     let is_resend = matches!(dest.kind, DestinationKind::Resend { .. });
     apply_result(&mut claimed, is_resend, &result, util::now());
-    if let (true, SendResult::Accepted { provider_id: Some(pid) }) = (is_resend, &result) {
-        repo.put_provider_index(&ws, pid, &ProviderIndex { day: claimed.day(), delivery_id: claimed.id.clone() })
-            .await?;
+    let ok = matches!(result, SendResult::Accepted { .. });
+    let reason = (!ok).then(|| result.describe());
+    if let Err(e) = crate::health::record_delivery(repo, &ws, &dest, ok, reason.as_deref()).await {
+        tracing::warn!(error = %format!("{e:#}"), "recording destination health failed");
+    }
+    if is_resend {
+        // Webhook events of every per-recipient email map back to this delivery.
+        for pid in &provider_ids {
+            repo.put_provider_index(&ws, pid, &ProviderIndex { day: claimed.day(), delivery_id: claimed.id.clone() })
+                .await?;
+        }
     }
     finish(ctx, &ws, &claimed).await
 }

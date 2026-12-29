@@ -56,6 +56,7 @@ Create rules under **Rules → New**. Since v0.2.0 this is a visual builder with
 | Minimum severity | Event severity must be ≥ this value |
 | Title or summary contains | Comma-separated, case-insensitive; the event must contain **at least one**. *v0.2.0* |
 | Exclude keywords | Comma-separated, case-insensitive; the event is rejected if it contains **any**. *v0.2.0* |
+| Field filters | Tags, quality profile, indexer, download client, download category, genre, library and health category. See [Field filters](#field-filters). *v0.3.0* |
 | Received via | Origins: webhook, poll, Apprise ingest, ntfy ingest, manual…; **empty = all**. *v0.2.0* |
 | Quiet hours | From/Until (local time given as a UTC offset in minutes, e.g. `60` for UTC+01:00). The rule doesn't match during this window. **Still send failures** lets failure events through. *v0.2.0* |
 | Throttle | At most *N* deliveries per *X* minutes per destination. Extra events are dropped. *v0.2.0* |
@@ -66,9 +67,27 @@ Keyword lists hold up to 20 entries.
 
 **Test rule** (at the bottom of a saved rule) evaluates the rule against a sample event that you describe (app, event, severity, received via, source, optional title). It shows which condition passed or failed. Nothing is sent.
 
+### Field filters
+
+*New in v0.3.0.* Under **Field filters (tags, quality profiles, categories, genres…)** a rule can require event fields to have certain values:
+
+| Filter | Event field | Filled from |
+|---|---|---|
+| Tags | `tags` | Servarr tags (ids are resolved to names), qBittorrent tags, Audiobookshelf tags |
+| Quality profile | `quality_profile` | Sonarr, Radarr, Lidarr, Whisparr quality profiles |
+| Indexer | `indexer` | Servarr indexers |
+| Download client | `download_client` | Servarr download clients |
+| Download category | `category` | qBittorrent categories |
+| Genre | `genres` | Seerr, Audiobookshelf, Questarr genres (and Servarr series/movie/artist genres in events) |
+| Library | `library` | Audiobookshelf libraries |
+| Health category | `health_category` | The [health notification](Health-Notifications#categories) categories |
+
+Each filter is a **multi-select** filled with the values the connector [discovered](Connecting-Apps#discovery-and-metadata) from your sources, plus a text box for other values (comma-separated). A filter matches when the field equals **any** of its values (case-insensitive; for list fields such as `tags`, any element). **Every** filled-in filter must match, and an event without the field doesn't match. A rule holds up to 12 filters with up to 50 values each. Values are refreshed by the connector about every 30 minutes.
+
 ### Matching semantics
 
 - A rule matches when **all** of its non-empty filters match and the severity threshold is met.
+- *v0.3.0:* NotifyWizard's own status events (those with a `health_category` field, see [Health Notifications](Health-Notifications)) only match rules that **select their event kinds**. Catch-all rules don't receive them.
 - Rules are evaluated sorted by **order**, then **name** (then ID). Existing rules have order `0`, so they keep their previous name-based order. For each destination, the **first** matching rule wins, so an event is delivered **at most once per destination**, even if several rules target it.
 - Disabled destinations are skipped.
 - With no rules, events are stored but nothing is sent.
@@ -146,6 +165,7 @@ Common fields by app (all optional; check with `is defined`):
 
 | App | Fields |
 |---|---|
+| Health notifications *(v0.3.0)* | `app`, `source_name`, `status`, `health_category`, `reason`, `since`, `downtime_minutes`, `previous_status`, `level`, `check`, `failures` (see [Health Notifications](Health-Notifications#event-fields)) |
 | Generic | `message`, `health_type`, `wiki_url`, `version_old`, `version_new`, `request_user`, `media_type`, `count`, `items`, `quality`, `size_bytes`, `indexer`, `download_client`, `app_url` |
 | Sonarr | `series`, `season`, `episode`, `episode_title`, `quality`, `release_group`, `size_bytes`, `indexer`, `download_client`, `app_url`, `poster_url` |
 | Radarr | `movie`, `year`, `quality`, `release_group`, `size_bytes`, `indexer`, `download_client`, `app_url`, `poster_url` |

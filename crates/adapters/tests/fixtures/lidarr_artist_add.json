@@ -1,0 +1,25 @@
+{
+  "eventType": "ArtistAdd",
+  "instanceName": "Lidarr",
+  "applicationUrl": "",
+  "artist": {
+    "id": 5,
+    "name": "Radiohead",
+    "disambiguation": "",
+    "path": "/music/Radiohead",
+    "mbId": "a74b1b7f-71a5-4011-9441-d0b5e4122711",
+    "type": "Group",
+    "overview": "",
+    "genres": [
+      "Rock"
+    ],
+    "images": [
+      {
+        "coverType": "poster",
+        "url": "/MediaCover/1/poster.jpg?lastWrite=1",
+        "remoteUrl": "https://assets.fanart.tv/fanart/a74b/artistthumb/r.jpg"
+      }
+    ],
+    "tags": []
+  }
+}

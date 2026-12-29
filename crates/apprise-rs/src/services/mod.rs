@@ -5,6 +5,8 @@ use secrecy::{ExposeSecret, SecretString};
 use crate::{Notifier, NotifyType, Outcome, ParseError, ServiceInfo};
 
 pub(crate) mod bark;
+#[cfg(test)]
+mod contracts;
 pub(crate) mod discord;
 pub(crate) mod email;
 pub(crate) mod gchat;

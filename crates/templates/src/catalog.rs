@@ -30,6 +30,24 @@ pub mod fields {
         "download_client",
         "app_url",
     ];
+    /// FIELDS (status transitions: HealthIssue / HealthRestored / ApplicationUpdate
+    /// produced by NotifyWizard for sources, connectors and destinations):
+    /// `app`, `source_name`, `status`, `health_category`, `reason` (sanitized),
+    /// `since` (RFC 3339), `downtime_minutes` (restored only), `previous_status`,
+    /// `level`, `check`, `failures`, plus generic `message`/`health_type`/`wiki_url`.
+    pub const HEALTH: &[&str] = &[
+        "app",
+        "source_name",
+        "status",
+        "health_category",
+        "reason",
+        "since",
+        "downtime_minutes",
+        "previous_status",
+        "level",
+        "check",
+        "failures",
+    ];
     /// FIELDS (sonarr): `series`, `season`, `episode`, `episode_title`, `quality`,
     /// `release_group`, `size_bytes`, `indexer`, `download_client`, `app_url`,
     /// `poster_url`, plus generic `message`/`health_type`/`wiki_url`.
@@ -165,7 +183,16 @@ const SIZE: Row = size("Size", "size_bytes");
 const INDEXER: Row = r("Indexer", "indexer");
 const CLIENT: Row = r("Download client", "download_client");
 
-const HEALTH: &[Row] = &[DETAILS, r("Check", "health_type"), link("More info", "wiki_url")];
+const HEALTH: &[Row] = &[
+    DETAILS,
+    r("Source", "source_name"),
+    r("Status", "status"),
+    r("Reason", "reason"),
+    r("Since", "since"),
+    r("Downtime (minutes)", "downtime_minutes"),
+    r("Check", "health_type"),
+    link("More info", "wiki_url"),
+];
 const SONARR_EP: &[Row] = &[
     r("Series", "series"),
     r("Season", "season"),
@@ -540,6 +567,8 @@ pub(crate) fn generic(kind: EventKind) -> BuiltinTemplate {
             DIGEST,
             format!("Generic digest: {label}"),
         )
+    } else if matches!(kind, EventKind::HealthIssue | EventKind::HealthRestored) {
+        ("{{ event.kind_label }}: {{ event.title }}", HEALTH, format!("Generic: {label}"))
     } else {
         ("{{ event.kind_label }}: {{ event.title }}", GENERIC, format!("Generic: {label}"))
     };

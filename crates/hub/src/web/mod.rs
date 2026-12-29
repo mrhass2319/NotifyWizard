@@ -20,6 +20,8 @@ pub mod deliveries;
 pub mod destinations;
 pub mod newsletters;
 pub mod public;
+pub mod recipient_lists;
+pub mod resend;
 pub mod resend_hook;
 pub mod rules;
 pub mod templates_ui;
@@ -164,6 +166,12 @@ pub fn router(state: AppState) -> Router {
         .route("/destinations/{id}", get(destinations::edit).post(destinations::update))
         .route("/destinations/{id}/delete", post(destinations::delete))
         .route("/destinations/{id}/test", post(destinations::test_send))
+        .route("/recipient-lists", get(recipient_lists::list).post(recipient_lists::create))
+        .route("/recipient-lists/new", get(recipient_lists::new_form))
+        .route("/recipient-lists/{id}", get(recipient_lists::edit).post(recipient_lists::update))
+        .route("/recipient-lists/{id}/delete", post(recipient_lists::delete))
+        .route("/resend", get(resend::overview))
+        .route("/resend/webhook", post(resend::register_webhook))
         .route("/newsletters", get(newsletters::list).post(newsletters::create))
         .route("/newsletters/new", get(newsletters::new_page))
         .route("/newsletters/preview", post(newsletters::preview_form))
@@ -203,6 +211,7 @@ pub fn router(state: AppState) -> Router {
         .route("/members/{user_id}/role", post(admin::change_role))
         .route("/members/{user_id}/remove", post(admin::remove_member))
         .route("/settings", get(admin::settings_page).post(admin::settings_save))
+        .route("/settings/health", post(admin::health_save))
         .layer(DefaultBodyLimit::max(FORM_LIMIT));
 
     let hsts = state.config.is_https();
@@ -221,5 +230,9 @@ pub fn router(state: AppState) -> Router {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_health;
+#[cfg(test)]
+mod tests_resend;
 #[cfg(test)]
 mod tests_ui;

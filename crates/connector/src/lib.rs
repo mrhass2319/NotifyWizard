@@ -5,6 +5,7 @@
 //! outbound-only connection.
 
 mod config;
+mod health_tracker;
 mod hub_client;
 mod identity;
 mod newsletter;
