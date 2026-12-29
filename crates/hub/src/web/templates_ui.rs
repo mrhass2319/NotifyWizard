@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use axum::extract::{Path, Query, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::Response;
+use minijinja::value::Serde;
 use minijinja::{context, Value};
 use shared_types::{AppKind, EventKind};
 use templates::{fields, BuiltinTemplate, RenderContext, Rendered, TemplateError, TemplateSet};
@@ -132,7 +133,7 @@ fn part_stats(set: &TemplateSet) -> Value {
             (*p, context! { lines => s.lines().count().max(1), chars => s.len() })
         })
         .collect();
-    Value::from_serialize(&m)
+    Value::from(m)
 }
 
 // ---- variable palette ----
@@ -241,35 +242,47 @@ fn sample_str(v: &serde_json::Value) -> String {
     util::truncate(&s, 48)
 }
 
-/// Grouped variables for the editor palette, filtered by `q`.
-fn palette(newsletter: bool, o: PreviewOpts, q: &str) -> Vec<Value> {
-    let q = q.trim().to_lowercase();
-    let keep =
-        |code: &str, hint: &str| q.is_empty() || code.to_lowercase().contains(&q) || hint.to_lowercase().contains(&q);
-    let mut groups: Vec<(String, Vec<Value>)> = Vec::new();
-    let var = |code: String, hint: String| context! { code => format!("{{{{ {code} }}}}"), name => code, hint => hint };
-    let mut push = |title: String, items: Vec<(String, String)>| {
-        let vars: Vec<Value> = items.into_iter().filter(|(c, h)| keep(c, h)).map(|(c, h)| var(c, h)).collect();
-        if !vars.is_empty() {
-            groups.push((title, vars));
+type VarList = Vec<(String, String)>;
+
+/// Variables for the editor palette, grouped by namespace (`event`, `event.fields`, …)
+/// into `<details>` sections, so no page reload is needed to browse them.
+fn palette(newsletter: bool, o: PreviewOpts) -> Vec<Value> {
+    let mut groups: Vec<Value> = Vec::new();
+    let mut push = |ns: &str, title: String, items: Vec<(String, String)>| {
+        if items.is_empty() {
+            return;
         }
+        let open = groups.len() < 2;
+        let vars: Vec<Value> = items
+            .into_iter()
+            .map(|(code, hint)| context! { code => format!("{{{{ {code} }}}}"), name => code, hint => hint })
+            .collect();
+        groups.push(context! { ns => ns, title => title, vars => vars, open => open });
+    };
+    let split = |vars: &[(&str, &str)], prefix: &str| -> (VarList, VarList) {
+        vars.iter().map(|(c, h)| ((*c).to_owned(), (*h).to_owned())).partition(|(c, _)| c.starts_with(prefix))
     };
     if newsletter {
-        push("Newsletter".into(), NEWSLETTER_VARS.iter().map(|(c, h)| ((*c).into(), (*h).into())).collect());
+        let (nl, workspace) = split(NEWSLETTER_VARS, "newsletter.");
+        push("newsletter", "Newsletter".into(), nl);
         push(
+            "section",
             "Inside {% for section in newsletter.sections %}".into(),
             SECTION_VARS.iter().map(|(c, h)| ((*c).into(), (*h).into())).collect(),
         );
         push(
+            "item",
             "Inside {% for item in section.items %}".into(),
             ITEM_VARS.iter().map(|c| (format!("item.{c}"), String::new())).collect(),
         );
+        push("workspace", "Workspace".into(), workspace);
     } else {
-        push("Event".into(), EVENT_VARS.iter().map(|(c, h)| ((*c).into(), (*h).into())).collect());
+        let (event, workspace) = split(EVENT_VARS, "event.");
+        push("event", "Event".into(), event);
         let ev = templates::sample_event(o.app, o.kind);
         let sample: Vec<(String, String)> =
             ev.fields.iter().map(|(k, v)| (format!("event.fields.{k}"), format!("e.g. {}", sample_str(v)))).collect();
-        push(format!("Fields in this sample ({} · {})", o.app.display_name(), o.kind.label()), sample);
+        push("event.fields", format!("In this sample ({} · {})", o.app.display_name(), o.kind.label()), sample);
         let mut more: Vec<&str> = app_fields(o.app).iter().chain(fields::GENERIC).copied().collect();
         more.sort_unstable();
         more.dedup();
@@ -278,15 +291,16 @@ fn palette(newsletter: bool, o: PreviewOpts, q: &str) -> Vec<Value> {
             .filter(|k| !ev.fields.contains_key(*k))
             .map(|k| (format!("event.fields.{k}"), "May be present for other events".into()))
             .collect();
-        push(format!("Other {} fields", o.app.display_name()), other);
+        push("event.fields", format!("Other {} fields", o.app.display_name()), other);
+        push("workspace", "Workspace".into(), workspace);
     }
-    groups.into_iter().map(|(title, vars)| context! { title => title, vars => vars }).collect()
+    groups
 }
 
 fn filters_and_snippets() -> Value {
     context! {
-        filters => FILTERS.iter().map(|(c, h)| context! { code => c, hint => h }).collect::<Vec<_>>(),
-        snippets => SNIPPETS.iter().map(|(n, c)| context! { name => n, code => c }).collect::<Vec<_>>(),
+        filters => FILTERS.iter().map(|(c, h)| context! { code => *c, hint => *h }).collect::<Vec<_>>(),
+        snippets => SNIPPETS.iter().map(|(n, c)| context! { name => *n, code => *c }).collect::<Vec<_>>(),
     }
 }
 
@@ -350,14 +364,14 @@ fn diff_view(old: &TemplateSet, new: &TemplateSet) -> Vec<Value> {
         .map(|p| {
             let (a, b) = (part_src(old, p), part_src(new, p));
             if a == b {
-                return context! { part => p, changed => false };
+                return context! { part => *p, changed => false };
             }
             match line_diff(a, b) {
                 Some(lines) => context! {
-                    part => p, changed => true,
+                    part => *p, changed => true,
                     lines => lines.into_iter().map(|(op, text)| context! { op => op, text => text }).collect::<Vec<_>>(),
                 },
-                None => context! { part => p, changed => true, too_large => true },
+                None => context! { part => *p, changed => true, too_large => true },
             }
         })
         .collect()
@@ -369,7 +383,7 @@ fn builtin_card(b: &BuiltinTemplate) -> Value {
     let kinds: Vec<String> = b.kinds.iter().map(|k| k.label()).collect();
     let all_kinds = kinds.len() >= EventKind::ALL.len();
     context! {
-        key => b.key, name => b.name,
+        key => &b.key, name => &b.name,
         app => b.app.map(|a| a.display_name()).unwrap_or("All apps"), slug => b.app.map(|a| a.slug()),
         kinds => if all_kinds { Vec::new() } else { kinds },
     }
@@ -426,9 +440,9 @@ pub async fn list(
             let base = builtins.iter().find(|b| b.key == t.based_on_key);
             let used = rules.iter().filter(|r| r.template == TemplateRef::Custom(t.id.clone())).count();
             context! {
-                id => t.id, name => t.name, based_on => t.based_on_key, base_name => base.map(|b| b.name.clone()),
+                id => &t.id, name => &t.name, based_on => &t.based_on_key, base_name => base.map(|b| b.name.clone()),
                 slug => base.and_then(|b| b.app).map(|a| a.slug()), newsletter => is_newsletter_key(&t.based_on_key),
-                updated_at => t.updated_at, used => used, versions => t.history.len(),
+                updated_at => Serde(&t.updated_at), used => used, versions => t.history.len(),
             }
         })
         .collect();
@@ -468,9 +482,9 @@ pub async fn view_builtin(
         "template_edit.html",
         "templates",
         context! {
-            builtin => true, key => b.key.clone(), name => b.name, set => b.set, newsletter => newsletter,
+            builtin => true, key => b.key.clone(), name => b.name, set => Serde(&b.set), newsletter => newsletter,
             app_slug => b.app.map(|a| a.slug()),
-            rendered => rendered.as_ref().ok(), render_error => rendered.as_ref().err().map(error_view),
+            rendered => Serde(rendered.as_ref().ok()), render_error => rendered.as_ref().err().map(error_view),
             stats => part_stats(&b.set), sel => selectors(o), active_tab => "subject",
             preview_src => format!("/templates/builtin/{}/preview.html?{}", b.key, o.query()),
             self_url => format!("/templates/builtin/{}", b.key),
@@ -543,7 +557,7 @@ async fn edit_page(
         v
     }
     .iter()
-    .map(|p| context! { key => p.key, name => p.name, original => p.key == t.based_on_key })
+    .map(|p| context! { key => &p.key, name => &p.name, original => p.key == t.based_on_key })
     .collect();
 
     let history: Vec<_> = t
@@ -551,14 +565,13 @@ async fn edit_page(
         .iter()
         .enumerate()
         .rev()
-        .map(|(i, (at, s))| context! { idx => i, at => at, subject => s.subject })
+        .map(|(i, (at, s))| context! { idx => i, at => Serde(at), subject => &s.subject })
         .collect();
     let diff_idx = q.get("diff").and_then(|d| d.parse::<usize>().ok());
     let diff = diff_idx
         .and_then(|i| t.history.get(i).map(|(at, old)| (i, at, old)))
-        .map(|(i, at, old)| context! { idx => i, at => at, parts => diff_view(old, &t.set) });
+        .map(|(i, at, old)| context! { idx => i, at => Serde(at), parts => diff_view(old, &t.set) });
 
-    let vq = q.get("vq").map(|s| util::truncate(s.trim(), 60)).unwrap_or_default();
     let active_tab = es.error_part.or_else(|| q.get("tab").and_then(|t| PARTS.iter().find(|p| *p == t).copied()));
     let status = if es.error.is_some() { StatusCode::UNPROCESSABLE_ENTITY } else { StatusCode::OK };
     let mut res = ui::page(
@@ -568,12 +581,12 @@ async fn edit_page(
         "template_edit.html",
         "templates",
         context! {
-            builtin => false, id => t.id, name => t.name, based_on => t.based_on_key, newsletter => newsletter,
+            builtin => false, id => &t.id, name => &t.name, based_on => &t.based_on_key, newsletter => newsletter,
             base_name => base.as_ref().map(|b| b.name.clone()), app_slug => base.as_ref().and_then(|b| b.app).map(|a| a.slug()),
-            set => set, stats => part_stats(set), error => es.error, notice => notice, unsaved => es.draft.is_some() || preset.is_some(),
+            set => Serde(set), stats => part_stats(set), error => es.error, notice => notice, unsaved => es.draft.is_some() || preset.is_some(),
             active_tab => active_tab.unwrap_or("subject"),
             history => history, diff => diff, presets => presets,
-            palette => palette(newsletter, o, &vq), vq => vq, lib => filters_and_snippets(),
+            palette => palette(newsletter, o), lib => filters_and_snippets(),
             max_len => templates::MAX_TEMPLATE_LEN,
             sel => selectors(o),
             preview_src => format!("/templates/{}/preview.html?{}", t.id, o.query()),
@@ -750,13 +763,51 @@ fn doc(dark: bool, body: &str) -> String {
     )
 }
 
-/// Approximate a dark-mode mail client by inverting the email's colours.
-fn darken(html: &str) -> String {
-    const STYLE: &str = "<style>html{background:#fff;filter:invert(1) hue-rotate(180deg)}img,picture,video{filter:invert(1) hue-rotate(180deg)}</style>";
-    match html.find("</head>") {
-        Some(i) => format!("{}{}{}", &html[..i], STYLE, &html[i..]),
-        None => format!("{STYLE}{html}"),
+const DARK_MEDIA: &str = "@media (prefers-color-scheme: dark){";
+
+/// The body of the email layout's `@media (prefers-color-scheme: dark)` block.
+fn dark_rules(html: &str) -> Option<&str> {
+    let start = html.find(DARK_MEDIA)? + DARK_MEDIA.len();
+    let mut depth = 1usize;
+    for (i, c) in html[start..].char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&html[start..start + i]);
+                }
+            }
+            _ => {}
+        }
     }
+    None
+}
+
+fn inject_head(html: &str, style: &str) -> String {
+    match html.find("</head>") {
+        Some(i) => format!("{}{}{}", &html[..i], style, &html[i..]),
+        None => format!("{style}{html}"),
+    }
+}
+
+/// Render the email as a dark-mode mail client would. The email layout ships
+/// real `prefers-color-scheme: dark` styles; they are applied directly (the
+/// iframe also gets `color-scheme: dark`), so the preview is what dark clients show.
+/// Documents without dark styles fall back to an inverted rendering.
+fn darken(html: &str) -> String {
+    match dark_rules(html) {
+        Some(rules) => inject_head(html, &format!("<style>:root{{color-scheme:dark}}{rules}</style>")),
+        None => inject_head(
+            html,
+            "<style>:root{color-scheme:dark}html{background:#fff;filter:invert(1) hue-rotate(180deg)}img,picture,video{filter:invert(1) hue-rotate(180deg)}</style>",
+        ),
+    }
+}
+
+/// Pin the light rendering even when the viewer's system is dark.
+fn lighten(html: &str) -> String {
+    inject_head(html, "<style>:root{color-scheme:light}</style>")
 }
 
 /// `view`: `html` (email document) or `text` (subject, text and markdown).
@@ -772,7 +823,7 @@ fn preview_document(rendered: Result<Rendered, TemplateError>, view: &str, dark:
         }
         Ok(r) if view == "html" => match r.html {
             Some(h) if dark => darken(&h),
-            Some(h) => h,
+            Some(h) => lighten(&h),
             None => doc(dark, "<p>This template has no HTML output.</p>"),
         },
         Ok(r) => {
@@ -855,19 +906,30 @@ mod tests {
     }
 
     #[test]
-    fn palette_filters_and_lists_sample_fields() {
+    fn palette_groups_by_namespace() {
         let o = PreviewOpts { app: AppKind::Sonarr, kind: EventKind::Imported, dark: false };
-        let all = palette(false, o, "");
-        assert!(all.len() >= 2);
-        let s = format!("{:?}", palette(false, o, "series"));
-        assert!(s.contains("event.fields.series"));
-        assert!(!s.contains("event.kind_label"));
-        let n = format!("{:?}", palette(true, o, ""));
+        let groups = palette(false, o);
+        assert!(groups.len() >= 3);
+        let first = format!("{:?}", groups[0]);
+        assert!(first.contains("event.kind_label") && !first.contains("event.fields.") && !first.contains("brand"));
+        let s = format!("{groups:?}");
+        assert!(s.contains("event.fields.series") && s.contains("brand"));
+        let ns: Vec<String> = groups.iter().filter_map(|g| g.get_attr("ns").ok()).map(|v| v.to_string()).collect();
+        assert!(ns.iter().any(|n| n == "workspace") && ns.iter().any(|n| n == "event.fields"), "{ns:?}");
+        let n = format!("{:?}", palette(true, o));
         assert!(n.contains("newsletter.title") && n.contains("item.poster_url"));
     }
 
     #[test]
-    fn dark_preview_injects_style_into_head() {
+    fn dark_preview_applies_layout_dark_styles() {
+        let email = "<html><head><style>a{color:red}@media (prefers-color-scheme: dark){.nw-card{color:#eee !important;}.x{y:z}}</style></head><body></body></html>";
+        let d = darken(email);
+        assert!(
+            d.contains("<style>:root{color-scheme:dark}.nw-card{color:#eee !important;}.x{y:z}</style></head>"),
+            "{d}"
+        );
+        assert!(!d.contains("invert(1)"));
+        assert!(lighten(email).contains(":root{color-scheme:light}"));
         let d = darken("<html><head><title>x</title></head><body></body></html>");
         assert!(d.contains("invert(1)") && d.find("<style>") < d.find("</head>"));
         let doc = preview_document(

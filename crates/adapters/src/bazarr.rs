@@ -90,5 +90,5 @@ pub(crate) async fn poll(api: &Api<'_>, state: &mut PollState) -> Result<PollOut
     let movies = api.get("/api/movies/history", &[("start", "0"), ("length", "50")]).await?;
     events.extend(history_events(&ctx, &movies, true, state, primed));
     state.primed = true;
-    Ok(PollOutput { events, version })
+    Ok(PollOutput { events, version, warnings: Vec::new() })
 }

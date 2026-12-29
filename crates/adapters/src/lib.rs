@@ -40,12 +40,23 @@ pub enum AdapterError {
     Unsupported(&'static str),
     #[error("malformed payload: {0}")]
     Malformed(String),
-    #[error("upstream authentication failed")]
+    /// 401 or a rejected login.
+    #[error("upstream authentication failed (check the API key / credentials)")]
     Unauthorized,
+    /// 403: credentials were accepted but lack permission. Carries a short,
+    /// sanitized upstream reason (see [`http::forbidden_reason`]).
+    #[error("access denied by upstream{}", .0.as_deref().map(|r| format!(": {r}")).unwrap_or_default())]
+    Forbidden(Option<String>),
+    /// A recent login failed; logins are paused to avoid an upstream IP ban.
+    #[error("login failed recently; waiting before retrying to avoid an IP ban (retry in about {} min)", .retry_in_secs.div_ceil(60).max(1))]
+    LoginBackoff { retry_in_secs: u64 },
     #[error("upstream unreachable: {0}")]
     Unreachable(String),
     #[error("upstream returned status {0}")]
     Status(u16),
+    /// The upstream API key is valid but past its expiry date (Questarr).
+    #[error("upstream API key has expired; create a new key and update the source")]
+    ApiKeyExpired,
 }
 
 /// Everything needed to talk to one upstream instance.
@@ -58,10 +69,13 @@ pub struct SourceSpec {
     /// Login name for apps using username/password auth (qBittorrent, JDownloader basic auth).
     pub username: Option<String>,
     pub password: Option<SecretString>,
+    /// The source receives native webhooks; adapters may then skip poll
+    /// events the webhook already delivers.
+    pub webhook_enabled: bool,
 }
 
 fn has_webhook(app: AppKind) -> bool {
-    app.is_core() || matches!(app, AppKind::Seerr | AppKind::Ombi | AppKind::Unpackerr)
+    app.is_core() || matches!(app, AppKind::Seerr | AppKind::Ombi | AppKind::Unpackerr | AppKind::Questarr)
 }
 
 fn has_ingest(app: AppKind) -> bool {
@@ -145,7 +159,8 @@ pub fn capabilities(app: AppKind) -> Capabilities {
         AppKind::Audiobookshelf => vec![BookAdded, PodcastEpisodeDownloaded, BackupCompleted, BackupFailed, FeedFailed],
         AppKind::Qbittorrent => vec![DownloadAdded, DownloadCompleted, DownloadFailed, QueueStalled],
         AppKind::Slskd | AppKind::Jdownloader => vec![DownloadAdded, DownloadCompleted, DownloadFailed],
-        AppKind::Questarr => vec![MediaAdded, Grab, Imported, DownloadFailed],
+        // `Generic` (delayed releases) comes from the ingest list below.
+        AppKind::Questarr => vec![MediaAdded, Grab, Imported, DownloadFailed, ImportFailed, RequestAvailable, Test],
         AppKind::Custom => Vec::new(),
     };
     if app.is_core() {
@@ -182,6 +197,7 @@ pub fn parse_webhook(app: AppKind, source_id: &str, body: &[u8]) -> Result<Vec<N
         AppKind::Seerr => seerr::parse_webhook(source_id, &v),
         AppKind::Ombi => ombi::parse_webhook(source_id, &v),
         AppKind::Unpackerr => unpackerr::parse_webhook(source_id, &v),
+        AppKind::Questarr => questarr::parse_webhook(source_id, &v),
         _ => Err(AdapterError::Unsupported("no webhook parser")),
     }
 }
@@ -291,7 +307,8 @@ pub async fn poll(
             last_webhook_at: None,
             last_error: None,
             capabilities: capabilities(spec.app),
-            health: Vec::new(),
+            health: out.warnings,
+            ..SourceStatus::default()
         },
     })
 }

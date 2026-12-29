@@ -72,7 +72,12 @@ fn item_json(i: &NewsletterItem, show: &Show) -> Json {
         "link": if show.link { https(i.link.as_ref()) } else { Json::Null },
         "date": i.date.map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
         "count": i.count,
+        "status": opt_clip(i.status.as_ref(), 40),
     })
+}
+
+fn dated_section(slug: &str) -> bool {
+    [NewsletterSection::ComingSoon, NewsletterSection::GamesReleased].iter().any(|s| s.slug() == slug)
 }
 
 fn section_json(s: &NewsletterSectionView, show: &Show, images: bool, max_items: usize) -> Json {
@@ -95,6 +100,8 @@ fn section_json(s: &NewsletterSectionView, show: &Show, images: bool, max_items:
         "app_name": app_name,
         "source_name": clip(&s.source_name, 80),
         "section": clip(&s.section, 40),
+        // Sections whose item date is a release/air date worth showing next to the item.
+        "dated": dated_section(&s.section),
         "label": clip(&s.label, 80),
         "color": color,
         "on_color": on_color,
@@ -263,9 +270,10 @@ const SUBTITLE: &str =
     "{% if i.subtitle %}\n<div class=\"nw-muted\" style=\"margin:2px 0 0 0;font-size:13px;color:#64748b;\">\
 {{ i.subtitle }}{% if i.count and i.count > 1 %} · {{ i.count }} new{% endif %}</div>\n{% endif %}\n";
 
-const META: &str = "{% if i.rating or i.runtime_minutes or i.network or i.quality or i.genres or (s.section == 'coming_soon' and i.date) %}\n\
+const META: &str = "{% if i.rating or i.runtime_minutes or i.network or i.quality or i.genres or i.status or (s.dated and i.date) %}\n\
 <div class=\"nw-muted\" style=\"margin:6px 0 0 0;font-size:12px;color:#64748b;\">\
-{% if s.section == 'coming_soon' and i.date %}<strong>{{ i.date|date }}</strong>&ensp;{% endif %}\
+{% if s.dated and i.date %}<strong>{{ i.date|date }}</strong>&ensp;{% endif %}\
+{% if i.status %}<strong>{{ i.status }}</strong>&ensp;{% endif %}\
 {% if i.rating %}★ {{ i.rating }}&ensp;{% endif %}{% if i.runtime_minutes %}{{ i.runtime_minutes }} min&ensp;{% endif %}\
 {% if i.network %}{{ i.network }}&ensp;{% endif %}{% if i.quality %}{{ i.quality }}&ensp;{% endif %}\
 {% if i.genres %}{{ i.genres|join(', ') }}{% endif %}</div>\n{% endif %}\n";
@@ -295,7 +303,8 @@ fn compact_html() -> String {
 <table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width:100%;font-size:14px;\">\n\
 {{% for i in s.items %}}\n<tr><td class=\"nw-border\" valign=\"top\" style=\"padding:8px 0;border-bottom:1px solid #e2e8f0;\">\
 <strong>{TITLE}</strong>{{% if i.subtitle %}} <span class=\"nw-muted\" style=\"color:#64748b;\">— {{{{ i.subtitle }}}}</span>{{% endif %}}\
-{{% if i.quality %}} <span class=\"nw-muted\" style=\"font-size:12px;color:#64748b;\">· {{{{ i.quality }}}}</span>{{% endif %}}</td>\n\
+{{% if i.quality %}} <span class=\"nw-muted\" style=\"font-size:12px;color:#64748b;\">· {{{{ i.quality }}}}</span>{{% endif %}}\
+{{% if i.status %}} <span class=\"nw-muted\" style=\"font-size:12px;color:#64748b;\">· {{{{ i.status }}}}</span>{{% endif %}}</td>\n\
 <td class=\"nw-muted nw-border\" align=\"right\" valign=\"top\" style=\"padding:8px 0 8px 12px;border-bottom:1px solid #e2e8f0;\
 font-size:12px;color:#64748b;white-space:nowrap;\">{{% if i.date %}}{{{{ i.date|date }}}}{{% endif %}}</td></tr>\n\
 {{% endfor %}}\n</table>\n{MORE}{{% endfor %}}\n"
@@ -335,7 +344,7 @@ fn plain_html() -> String {
 {{% if s.source_name %}} ({{{{ s.source_name }}}}){{% endif %}}</span></h2>\n\
 <ul style=\"margin:0;padding:0 0 0 20px;\">\n{{% for i in s.items %}}\n<li style=\"margin:0 0 8px 0;\"><strong>{TITLE}</strong>\
 {{% if i.subtitle %}} — {{{{ i.subtitle }}}}{{% endif %}}\
-{{% if s.section == 'coming_soon' and i.date %}} · {{{{ i.date|date }}}}{{% endif %}}\
+{{% if s.dated and i.date %}} · {{{{ i.date|date }}}}{{% endif %}}{{% if i.status %}} · {{{{ i.status }}}}{{% endif %}}\
 {{% if i.overview %}}<br><span class=\"nw-muted\" style=\"font-size:13px;color:#64748b;\">{{{{ i.overview|truncate(160) }}}}</span>{{% endif %}}\
 </li>\n{{% endfor %}}\n</ul>\n{MORE}{{% endfor %}}\n"
     )
@@ -350,7 +359,7 @@ const TEXT: &str = "{{ newsletter.title|default(brand ~ ' newsletter', true) }}\
 == {{ s.label }} · {{ s.app_name }}{% if s.source_name %} ({{ s.source_name }}){% endif %} ==\n\
 {% for i in s.items %}\
 - {{ i.title }}{% if i.year %} ({{ i.year }}){% endif %}{% if i.subtitle %} — {{ i.subtitle }}{% endif %}\
-{% if s.section == 'coming_soon' and i.date %} · {{ i.date|date }}{% endif %}\n\n\
+{% if s.dated and i.date %} · {{ i.date|date }}{% endif %}{% if i.status %} · {{ i.status }}{% endif %}\n\n\
 {% if i.overview %}  {{ i.overview|truncate(200) }}\n{% endif %}\
 {% if i.link %}  {{ i.link }}\n{% endif %}\
 {% endfor %}\
@@ -368,7 +377,7 @@ const MARKDOWN: &str = "**{{ newsletter.title|default(brand ~ ' newsletter', tru
 **{{ s.label }}** · {{ s.app_name }}{% if s.source_name %} ({{ s.source_name }}){% endif %}\n\n\
 {% for i in s.items %}\
 - {% if i.link %}[{{ i.title }}]({{ i.link }}){% else %}**{{ i.title }}**{% endif %}{% if i.year %} ({{ i.year }}){% endif %}\
-{% if i.subtitle %} — {{ i.subtitle }}{% endif %}{% if s.section == 'coming_soon' and i.date %} · {{ i.date|date }}{% endif %}\n\n\
+{% if i.subtitle %} — {{ i.subtitle }}{% endif %}{% if s.dated and i.date %} · {{ i.date|date }}{% endif %}{% if i.status %} · {{ i.status }}{% endif %}\n\n\
 {% if i.overview %}  {{ i.overview|truncate(160) }}\n{% endif %}\
 {% endfor %}\
 {% if s.more %}- _…and {{ s.more }} more_\n{% endif %}\
@@ -412,6 +421,7 @@ struct S {
     poster: &'static str,
     link: &'static str,
     days_ago: i64,
+    status: Option<&'static str>,
 }
 
 const fn s(title: &'static str, year: i32, overview: &'static str, poster: &'static str, link: &'static str) -> S {
@@ -428,6 +438,7 @@ const fn s(title: &'static str, year: i32, overview: &'static str, poster: &'sta
         poster,
         link,
         days_ago: 1,
+        status: None,
     }
 }
 
@@ -446,6 +457,7 @@ fn item(x: &S, now: chrono::DateTime<Utc>) -> NewsletterItem {
         link: (!x.link.is_empty()).then(|| x.link.into()),
         date: Some(now - Duration::days(x.days_ago)),
         count: None,
+        status: x.status.map(Into::into),
     }
 }
 
@@ -602,6 +614,26 @@ pub(crate) fn sample() -> NewsletterContext {
         days_ago: -5,
         ..s("Severance", 2022, "", "https://artworks.thetvdb.com/banners/v4/series/371980/posters/sample.jpg", "")
     }];
+    let games = [S {
+        subtitle: Some("PC, Nintendo Switch · Action, Platform"),
+        genres: &["Action", "Platform"],
+        status: Some("Owned"),
+        days_ago: 2,
+        ..s("Hollow Knight: Silksong", 2025, "", "https://images.igdb.com/igdb/image/upload/t_cover_big/sample.jpg", "")
+    }];
+    let released = [S {
+        subtitle: Some("PC, PlayStation 5 · Role-playing (RPG)"),
+        genres: &["Role-playing (RPG)"],
+        status: Some("Wanted"),
+        days_ago: 3,
+        ..s(
+            "Clair Obscur: Expedition 33",
+            2025,
+            "",
+            "https://images.igdb.com/igdb/image/upload/t_cover_big/sample-e33.jpg",
+            "",
+        )
+    }];
     let to = |v: &[S]| v.iter().map(|x| item(x, now)).collect::<Vec<_>>();
     let sections = vec![
         view(AppKind::Sonarr, NewsletterSection::NewEpisodes, to(&episodes), 7),
@@ -609,6 +641,8 @@ pub(crate) fn sample() -> NewsletterContext {
         view(AppKind::Lidarr, NewsletterSection::NewAlbums, to(&albums), 1),
         view(AppKind::Audiobookshelf, NewsletterSection::NewAudiobooks, to(&audiobooks), 2),
         view(AppKind::BookOrbit, NewsletterSection::NewBooks, to(&books), 1),
+        view(AppKind::Questarr, NewsletterSection::NewGames, to(&games), 1),
+        view(AppKind::Questarr, NewsletterSection::GamesReleased, to(&released), 1),
         view(AppKind::Sonarr, NewsletterSection::ComingSoon, to(&coming), 1),
     ];
     let total_items =

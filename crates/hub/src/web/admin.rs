@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use minijinja::context;
+use minijinja::value::Serde;
 
 use crate::auth::{AuthCtx, AuthForm};
 use crate::models::*;
@@ -43,7 +44,7 @@ pub async fn audit(
             }
             None => "system".into(),
         };
-        rows.push(context! { at => e.at, actor => actor, action => e.action, target => e.target, detail => e.detail });
+        rows.push(context! { at => Serde(&e.at), actor => actor, action => &e.action, target => &e.target, detail => &e.detail });
     }
     ui::page(&state, &ctx, &headers, "audit.html", "audit", context! { rows => rows, day => day, days => days }).await
 }
@@ -53,7 +54,7 @@ pub async fn members(State(state): State<AppState>, ctx: AuthCtx, headers: Heade
     for m in state.repo.memberships_for_ws(&ctx.ws).await? {
         let u = state.repo.user(&m.user_id).await?;
         rows.push(context! {
-            user_id => m.user_id, role => m.role.slug(), is_self => m.user_id == ctx.user.id,
+            user_id => &m.user_id, role => m.role.slug(), is_self => m.user_id == ctx.user.id,
             email => u.as_ref().map(|u| u.email.clone()).unwrap_or_default(),
             name => u.as_ref().map(|u| u.display_name.clone()).unwrap_or_default(),
             oidc => u.as_ref().map(|u| u.oidc_subject.is_some()).unwrap_or(false),
@@ -178,14 +179,14 @@ async fn settings_view(
         "settings",
         context! {
             s => context! {
-                brand => s.brand, has_resend_key => s.resend_api_key.is_some(), has_webhook_secret => s.resend_webhook_secret.is_some(),
+                brand => &s.brand, has_resend_key => s.resend_api_key.is_some(), has_webhook_secret => s.resend_webhook_secret.is_some(),
                 approved_hosts => s.approved_hosts.join("\n"), allow_private_targets => s.allow_private_targets,
                 send_quota_per_hour => s.send_quota_per_hour,
             },
             webhook_url => format!("{}/webhooks/resend/{}", state.origin(), ctx.ws.as_str()),
             tls_ca_pem => state.tls_ca_pem.get(),
             tls_ca_fingerprint => state.tls_ca_pem.get().and_then(|p| tls_server::pem_fingerprint(p)),
-            error => error,
+            error => &error,
         },
     )
     .await?;

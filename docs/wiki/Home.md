@@ -5,7 +5,7 @@
 It ships as **one static Linux executable**, `notifywizard`, that contains both runtime roles (hub and connector) and the admin tools.
 
 > [!NOTE]
-> NotifyWizard is at version **0.2.0**. It adds newsletters, a redesigned dashboard, a visual rule builder, an Apprise URL builder, health checks, an ntfy-compatible ingest and four new apps. See the [changelog](https://github.com/mrhass2319/NotifyWizard/blob/main/CHANGELOG.md). App support has been checked against upstream source code and API specs, not against live app instances. See [Known gaps](#known-gaps).
+> NotifyWizard is at version **0.2.1**. Version 0.2.0 added newsletters, a redesigned dashboard, a visual rule builder, an Apprise URL builder, health checks, an ntfy-compatible ingest and four new apps. Version 0.2.1 makes the ingest work with current Apprise and ntfy clients, and adds optional HMAC-signed webhooks, ingest diagnostics, a `doctor` command and a real dark-mode email preview. See the [changelog](https://github.com/mrhass2319/NotifyWizard/blob/main/CHANGELOG.md). App support has been checked against upstream source code and API specs, not against live app instances. See [Known gaps](#known-gaps).
 
 ---
 
@@ -14,9 +14,9 @@ It ships as **one static Linux executable**, `notifywizard`, that contains both 
 | Area | What you get |
 |---|---|
 | 🔌 **Apps** | Sonarr, Radarr, Lidarr, Prowlarr, Whisparr, Seerr, Ombi, Unpackerr, Audiobookshelf, Bazarr, Shelfmark, Recyclarr, BookOrbit, **qBittorrent, Soulseek (slskd), JDownloader, Questarr**, plus a custom source for any app that speaks Apprise or ntfy. |
-| 📥 **Ingest** | *Arr webhooks, Apprise API-compatible pushes (`/notify/<key>`), [ntfy-compatible publishes](ntfy-Ingest) (`/ntfy/<topic>`), and read-only API polling with [health checks](Connecting-Apps#health-checks). A webhook and a poll that see the same event are de-duplicated. |
+| 📥 **Ingest** | *Arr webhooks (optionally [HMAC-signed](Connecting-Apps#signed-webhooks-hmac)), Apprise API v1/v2-compatible pushes (`apprise://`, `json://`), [ntfy-compatible publishes](ntfy-Ingest) (`/<topic>` or `/ntfy/<topic>`), and read-only API polling with [health checks](Connecting-Apps#health-checks). Per-source [ingest diagnostics](Troubleshooting#ingest-diagnostics) show what was accepted or rejected, and why. A webhook and a poll that see the same event are de-duplicated. |
 | 🧭 **Routing** | A visual rule builder that matches on source, app, event type (41 normalized kinds), severity, keywords and origin, with quiet hours, throttling and a "test rule" panel. |
-| 📰 **Newsletters** | [Scheduled digests](Newsletters) of new and upcoming media, read from the Sonarr, Radarr, Lidarr, Audiobookshelf, BookOrbit and Shelfmark APIs. |
+| 📰 **Newsletters** | [Scheduled digests](Newsletters) of new and upcoming media, read from the Sonarr, Radarr, Lidarr, Audiobookshelf, BookOrbit, Shelfmark and Questarr APIs. |
 | 📝 **Templates** | Built-in templates per app and event, with app icons and colours and modern responsive email; sandboxed MiniJinja with a tabbed editor and a light/dark live preview. |
 | 📤 **Delivery** | `apprise-rs`, a Rust-native Apprise engine with 214 services (with a [URL builder](URL-Builder)), plus the Resend email API. Durable outbox with exponential backoff and operator replay. |
 | 🔐 **Security** | Encrypted object store (AES-256-GCM per object), invite-only access with argon2id + TOTP or OIDC, a no-JavaScript UI with strict CSP, SSRF-safe egress. |
@@ -78,10 +78,11 @@ notifywizard connector --config FILE  # LAN agent that receives webhooks / polls
 notifywizard genkey [kid]             # new master key (kid:base64)
 notifywizard gentoken                 # random token (setup token etc.)
 notifywizard rekey <store-dir>        # re-encrypt a store under the primary key
+notifywizard doctor [--connector FILE] # read-only configuration check (v0.2.1)
 notifywizard version | help
 ```
 
-Every subcommand also accepts `--env-file <path>` (the file must be `chmod 600`; variables already in the environment take precedence).
+Every subcommand also accepts `--env-file <path>`. The file must be `0600`, or `0640` since v0.2.1 (group-read, as `install.sh` installs it); variables already in the environment take precedence. `notifywizard doctor` *(v0.2.1)* checks a hub or connector configuration read-only; see [Operations → Doctor](Operations#doctor).
 
 ## Quick links
 
@@ -107,8 +108,8 @@ Every subcommand also accepts `--env-file <path>` (the file must be `chmod 600`;
 > Be aware of these limitations before relying on NotifyWizard in production.
 
 - App support has been verified against upstream source code and API specs, **not against live app instances**.
-- Whisparr Eros, Unpackerr `/api/history`, and the BookOrbit/Shelfmark request response shapes are **assumed**. v0.2.0 adds more assumptions (JDownloader, Questarr, newsletter endpoints), listed in [Connecting Apps → API assumptions](Connecting-Apps#api-assumptions).
-- The template editor's dark preview is an approximation, and the variable filter reloads the page (there is no JavaScript).
+- Whisparr Eros, Unpackerr `/api/history`, and the BookOrbit/Shelfmark request response shapes are **assumed**. v0.2.0 added more assumptions (Questarr, newsletter endpoints), and v0.2.1 adds the qBittorrent API key as a Bearer token. They are listed in [Connecting Apps → API assumptions](Connecting-Apps#api-assumptions). JDownloader, Questarr, BookOrbit, Shelfmark and Soulseek (slskd) are marked **Beta** in the UI.
+- Mail clients' own dark-mode transformations (Gmail, Outlook) can differ from the editor's **Dark** preview.
 - `apprise-rs` does not port the desktop, OS, printer or USB Apprise plugins, and **does not support attachments**. Tier-2 services are contract-tested against mocks only, not live accounts.
 - ACME (Let's Encrypt) mode has **not been tested against a live CA**; use `NOTIFYWIZARD_ACME_STAGING=1` first.
 - Storage is the local filesystem only: **one hub instance per data directory**.

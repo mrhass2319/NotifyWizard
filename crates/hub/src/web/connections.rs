@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use base64::Engine;
+use minijinja::value::Serde;
 use minijinja::{context, Value};
 use shared_types::{AppKind, SourceSecrets};
 
@@ -21,21 +22,154 @@ pub const MIN_POLL_SECS: u64 = 30;
 pub const MAX_POLL_SECS: u64 = 86_400;
 pub const ENROLLMENT_HOURS: i64 = 1;
 
+pub const BETA_HINT: &str = "Beta: API mapping not yet verified on all versions";
+
 fn caps_ctx(app: AppKind) -> Value {
     let c = adapters::capabilities(app);
     context! {
         webhook => c.webhook, poll => c.poll, ingest => c.apprise_ingest, ntfy => c.ntfy_ingest,
-        newsletter => c.newsletter, login => needs_login(app),
+        newsletter => c.newsletter, login => supports_login(app), api_key => uses_api_key(app),
+        beta => is_beta(app),
         events => c.events.iter().map(|k| k.label()).collect::<Vec<_>>(),
     }
 }
 
-/// Apps that authenticate with a username/password instead of an API key.
-pub fn needs_login(app: AppKind) -> bool {
+/// Apps that accept a username/password login (shows the login fields). This does not
+/// make login mandatory: qBittorrent polls with an API key (5.2+, Bearer) OR a WebUI login.
+pub fn supports_login(app: AppKind) -> bool {
     matches!(app, AppKind::Qbittorrent | AppKind::Jdownloader)
 }
 
-/// Apps whose polling works without an API key.
+/// Apps whose poller sends an API key/token.
+pub fn uses_api_key(app: AppKind) -> bool {
+    adapters::capabilities(app).poll && app != AppKind::Jdownloader
+}
+
+/// Integrations whose API mapping has not been verified against live instances yet.
+pub fn is_beta(app: AppKind) -> bool {
+    matches!(app, AppKind::Jdownloader | AppKind::Questarr | AppKind::BookOrbit | AppKind::Shelfmark | AppKind::Slskd)
+}
+
+/// Does this source's last error report an authentication failure?
+pub fn access_denied(s: &Source) -> bool {
+    s.status
+        .as_ref()
+        .and_then(|st| st.last_error.as_deref())
+        .is_some_and(|e| e.to_ascii_lowercase().contains("access denied"))
+}
+
+/// Secret-free ingest/rejection counters reported by the connector.
+fn diag_ctx(s: &Source) -> Value {
+    let st = s.status.as_ref();
+    context! {
+        reported => st.is_some(),
+        accepted => st.map(|x| x.ingest_accepted).unwrap_or(0),
+        rejected => st.map(|x| x.ingest_rejected).unwrap_or(0),
+        last_rejected_at => Serde(st.and_then(|x| x.last_rejected_at)),
+        last_rejected_reason => st.and_then(|x| x.last_rejected_reason.clone()),
+        last_error => st.and_then(|x| x.last_error.clone()),
+        access_denied => access_denied(s),
+    }
+}
+
+/// Hint for requests the connector refused because the ingest key matched no source.
+pub fn unknown_key_hint(n: u64) -> Option<String> {
+    match n {
+        0 => None,
+        1 => Some("1 request used an unknown ingest key — check the key in the sending app.".into()),
+        n => Some(format!("{n} requests used an unknown ingest key — check the key in the sending app.")),
+    }
+}
+
+/// One copy-ready connection value for the setup card.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct IngestExample {
+    pub kind: &'static str,
+    pub label: String,
+    pub value: String,
+    pub note: Option<String>,
+}
+
+/// Which inputs to show examples for: the enabled ones, or every supported one when none is enabled yet.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct IngestSelection {
+    pub webhook: bool,
+    pub apprise: bool,
+    pub ntfy: bool,
+}
+
+impl IngestSelection {
+    fn for_source(app: AppKind, webhook: bool, apprise: bool, ntfy: bool) -> Self {
+        let c = adapters::capabilities(app);
+        let enabled =
+            Self { webhook: webhook && c.webhook, apprise: apprise && c.apprise_ingest, ntfy: ntfy && c.ntfy_ingest };
+        if enabled.webhook || enabled.apprise || enabled.ntfy {
+            enabled
+        } else {
+            Self { webhook: c.webhook, apprise: c.apprise_ingest, ntfy: c.ntfy_ingest }
+        }
+    }
+}
+
+/// Questarr webhook URLs may not carry credentials: deliveries are
+/// authenticated only by their `X-Questarr-Signature`.
+const QUESTARR_WEBHOOK_NOTE: &str = "No username/password: paste the generated secret into Questarr → Settings → Notifications → Outbound Webhooks → secret. If Questarr generates the secret itself, enter that secret in the HMAC secret field here instead.";
+
+/// Working URLs for the connector's inputs with the real host and port.
+/// `key` is the ingest key when known (only right after generating it).
+pub fn ingest_examples(
+    app: AppKind,
+    sel: IngestSelection,
+    host: &str,
+    source_id: Option<&str>,
+    key: Option<&str>,
+    hmac: bool,
+) -> Vec<IngestExample> {
+    let key = key.unwrap_or("<ingest key>");
+    let base = format!("{host}:{CONNECTOR_PORT}");
+    let ex = |kind, label: &str, value: String, note: Option<String>| IngestExample {
+        kind,
+        label: label.to_owned(),
+        value,
+        note,
+    };
+    let mut v = Vec::new();
+    if sel.webhook {
+        let sid = source_id.unwrap_or("<source id, shown after saving>");
+        let note = if app == AppKind::Questarr {
+            QUESTARR_WEBHOOK_NOTE.to_owned()
+        } else {
+            let mut note = "Authentication: Basic, with the generated webhook username and password.".to_owned();
+            if hmac {
+                note.push_str(" Also sign the body: X-NotifyWizard-Signature: sha256=HMAC(body).");
+            }
+            note
+        };
+        v.push(ex("webhook", "Webhook URL (POST)", format!("http://{base}/hooks/{sid}"), Some(note)));
+    }
+    if sel.apprise {
+        v.push(ex(
+            "apprise",
+            "Apprise URL",
+            format!("apprise://{base}/{key}"),
+            Some("Works as is with current Apprise clients. Only very old clients that fail may need ?version=1 appended.".into()),
+        ));
+        v.push(ex("apprise", "Apprise JSON URL", format!("json://{base}/notify/{key}"), None));
+    }
+    if sel.ntfy {
+        v.push(ex(
+            "ntfy",
+            "ntfy app: server URL",
+            format!("http://{base}/ntfy"),
+            Some("Any topic name; use the ingest key as access token.".into()),
+        ));
+        v.push(ex("ntfy", "ntfy app: access token", key.to_owned(), None));
+        v.push(ex("ntfy", "Apprise ntfy URL", format!("ntfy://{key}@{base}/<topic>?auth=token"), None));
+    }
+    v
+}
+
+/// Apps whose polling works without an API key (qBittorrent: with a WebUI login instead).
 fn poll_without_key(app: AppKind) -> bool {
     matches!(app, AppKind::Recyclarr | AppKind::Qbittorrent | AppKind::Jdownloader | AppKind::Custom)
 }
@@ -57,7 +191,7 @@ fn health_ctx(s: &Source) -> Value {
                 shared_types::HealthLevel::Warning => "warn",
                 shared_types::HealthLevel::Error => "error",
             };
-            context! { source => c.source, level => level, message => c.message, wiki_url => c.wiki_url }
+            context! { source => &c.source, level => level, message => &c.message, wiki_url => &c.wiki_url }
         })
         .collect();
     context! { level => h.level, count => h.count, label => h.label, checks => checks }
@@ -68,7 +202,7 @@ fn app_options() -> Value {
         AppKind::ALL
             .iter()
             .filter(|a| a.is_core() == core)
-            .map(|a| context! { slug => a.slug(), name => a.display_name() })
+            .map(|a| context! { slug => a.slug(), name => a.display_name(), beta => is_beta(*a) })
             .collect::<Vec<_>>()
     };
     context! { core => to(true), phase2 => to(false) }
@@ -129,7 +263,9 @@ pub fn instructions(app: AppKind, source_id: Option<&str>, connector_host: &str)
         }
         AppKind::Shelfmark | AppKind::Bazarr => {
             v.push(format!("In {name}: Settings → Notifications → add an Apprise notification URL:"));
-            v.push(format!("apprise://{connector_host}:{CONNECTOR_PORT}/<ingest key>  (posts to {notify})"));
+            v.push(format!(
+                "apprise://{connector_host}:{CONNECTOR_PORT}/<ingest key>  (or json://{connector_host}:{CONNECTOR_PORT}/notify/<ingest key>)"
+            ));
             v.push("Enable the events you want, then send a test notification.".into());
             if app == AppKind::Bazarr {
                 v.push("For polling, copy the API key from Bazarr: Settings → General → Security.".into());
@@ -148,7 +284,7 @@ pub fn instructions(app: AppKind, source_id: Option<&str>, connector_host: &str)
         AppKind::Qbittorrent => {
             v.push("Base URL: the qBittorrent WebUI address, e.g. http://192.168.1.10:8080 (Tools → Options → Web UI must be enabled).".into());
             v.push(
-                "Enter the WebUI username and password below; the connector only logs in and reads the transfer list."
+                "Authentication: paste an API key (qBittorrent 5.2+: Tools → Options → Web UI → API key, sent as Bearer token) or enter the WebUI username and password below; the connector only reads the transfer list."
                     .into(),
             );
             v.push("\"Bypass authentication for clients on localhost / whitelisted subnets\" is not needed; keep authentication on.".into());
@@ -164,8 +300,10 @@ pub fn instructions(app: AppKind, source_id: Option<&str>, connector_host: &str)
             v.push("Enable polling to get download notifications (the connector only reads the download list).".into());
         }
         AppKind::Questarr => {
-            v.push("In Questarr: Settings → General → copy the API key and paste it into the API key field.".into());
-            v.push("Base URL: the Questarr address as reachable from the connector; enable polling.".into());
+            v.push("In Questarr: Settings → Connections → API Keys → create a key with the \"read\" access level (qsr_…) and paste it into the API key field. Watch its expiry date; NotifyWizard warns 14 days before.".into());
+            v.push("Base URL: the Questarr address as reachable from the connector; enable polling for library events, health and newsletters.".into());
+            v.push(format!("Webhooks: in Questarr → Settings → Notifications → Outbound Webhooks, add URL {hook} and select the events."));
+            v.push("Questarr webhooks carry no username/password; they are verified only by their signature. Generate an HMAC secret here and paste it into the webhook's secret, or copy the secret Questarr shows into the HMAC secret field here.".into());
         }
         AppKind::Custom => {
             v.push("Any app that can send Apprise or ntfy notifications can use a custom source: enable the Apprise and/or ntfy ingest below and generate an ingest key.".into());
@@ -221,16 +359,16 @@ pub async fn page(State(state): State<AppState>, ctx: AuthCtx, headers: HeaderMa
         .map(|s| {
             let st = s.status.as_ref();
             context! {
-                id => s.id, name => s.name, app => s.app.display_name(), enabled => s.enabled,
+                id => &s.id, name => &s.name, app => s.app.display_name(), enabled => s.enabled,
                 connector => names.get(s.connector_id.as_str()).copied().unwrap_or("(removed)"),
                 reachable => st.map(|x| x.reachable),
                 version => st.and_then(|x| x.app_version.clone()),
-                last_ok => st.and_then(|x| x.last_ok_at),
+                last_ok => Serde(st.and_then(|x| x.last_ok_at)),
                 last_error => st.and_then(|x| x.last_error.clone()),
                 webhook => s.webhook_enabled, poll => s.poll_enabled, ingest => s.apprise_ingest_enabled,
                 ntfy => s.ntfy_ingest_enabled, caps => caps_ctx(s.app),
                 app_slug => s.app.slug(), icon => icon_path(s.app), health => health_ctx(s),
-                last_seen => s.status_at,
+                last_seen => Serde(&s.status_at), diag => diag_ctx(s), beta => is_beta(s.app),
             }
         })
         .collect();
@@ -238,15 +376,22 @@ pub async fn page(State(state): State<AppState>, ctx: AuthCtx, headers: HeaderMa
         .iter()
         .map(|c| {
             context! {
-                id => c.id, name => c.name, hostname => c.hostname, version => c.version,
-                last_seen => c.last_seen, revoked => c.revoked, created_at => c.created_at,
+                id => &c.id, name => &c.name, hostname => &c.hostname, version => &c.version,
+                last_seen => Serde(&c.last_seen), revoked => c.revoked, created_at => Serde(&c.created_at),
                 sources => sources.iter().filter(|s| s.connector_id == c.id).count(),
+                unknown_keys => c.unknown_key_rejections,
+                unknown_key_hint => unknown_key_hint(c.unknown_key_rejections),
             }
         })
         .collect();
     let app_caps: Vec<_> = AppKind::ALL
         .iter()
-        .map(|a| context! { name => a.display_name(), slug => a.slug(), core => a.is_core(), caps => caps_ctx(*a) })
+        .map(|a| {
+            context! {
+                name => a.display_name(), slug => a.slug(), core => a.is_core(), caps => caps_ctx(*a),
+                beta => is_beta(*a),
+            }
+        })
         .collect();
     ui::page(
         &state,
@@ -254,7 +399,9 @@ pub async fn page(State(state): State<AppState>, ctx: AuthCtx, headers: HeaderMa
         &headers,
         "connections.html",
         "connections",
-        context! { connectors => connector_rows, sources => source_rows, app_caps => app_caps },
+        context! {
+            connectors => connector_rows, sources => source_rows, app_caps => app_caps, beta_hint => BETA_HINT,
+        },
     )
     .await
 }
@@ -346,6 +493,7 @@ struct SourceFormView {
     tls_insecure: bool,
     flags: SecretFlags,
     health: Option<Value>,
+    diag: Option<Value>,
     version: Option<String>,
     status_at: Option<chrono::DateTime<chrono::Utc>>,
 }
@@ -367,6 +515,7 @@ impl From<&Source> for SourceFormView {
             tls_insecure: s.tls_insecure,
             flags: s.secret_flags,
             health: Some(health_ctx(s)),
+            diag: Some(diag_ctx(s)),
             version: s.status.as_ref().and_then(|st| st.app_version.clone()),
             status_at: s.status_at,
         }
@@ -384,14 +533,28 @@ async fn source_form(
     let active: Vec<_> = connectors
         .iter()
         .filter(|c| !c.revoked)
-        .map(|c| context! { id => c.id, name => c.name, hostname => c.hostname })
+        .map(|c| context! { id => &c.id, name => &c.name, hostname => &c.hostname })
         .collect();
     let app = AppKind::from_slug(&view.app);
-    let host = connector_host(connectors.iter().find(|c| c.id == view.connector_id));
-    let (steps, caps) = match app {
-        Some(a) => (instructions(a, view.id.as_deref(), &host), Some(caps_ctx(a))),
-        None => (Vec::new(), None),
+    let connector = connectors.iter().find(|c| c.id == view.connector_id);
+    let host = connector_host(connector);
+    let (steps, caps, examples) = match app {
+        Some(a) => {
+            let sel = IngestSelection::for_source(
+                a,
+                view.webhook_enabled,
+                view.apprise_ingest_enabled,
+                view.ntfy_ingest_enabled,
+            );
+            (
+                instructions(a, view.id.as_deref(), &host),
+                Some(caps_ctx(a)),
+                ingest_examples(a, sel, &host, view.id.as_deref(), None, view.flags.hmac),
+            )
+        }
+        None => (Vec::new(), None, Vec::new()),
     };
+    let unknown_keys = connector.and_then(|c| unknown_key_hint(c.unknown_key_rejections));
     let mut res = ui::page(
         state,
         ctx,
@@ -399,9 +562,11 @@ async fn source_form(
         "source_form.html",
         "connections",
         context! {
-            source => view, apps => app_options(), connectors => active, error => error,
+            source => Serde(view), apps => app_options(), connectors => active, error => &error,
             steps => steps, caps => caps, app_name => app.map(|a| a.display_name()),
             min_poll => MIN_POLL_SECS, icon => app.map(icon_path),
+            examples => Serde(examples), unknown_keys => unknown_keys,
+            beta => app.is_some_and(is_beta), beta_hint => BETA_HINT,
         },
     )
     .await?;
@@ -464,6 +629,13 @@ pub fn normalize_base_url(raw: &str) -> Result<String, String> {
     Ok(u.as_str().trim_end_matches('/').to_owned())
 }
 
+const INGEST_KEY_LABEL: &str = "Ingest key (Apprise / ntfy)";
+
+/// 24–128 characters of `[A-Za-z0-9_-]` (ingest keys and HMAC secrets).
+fn valid_key(k: &str) -> bool {
+    (24..=128).contains(&k.len()) && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 /// Secrets supplied in this submission (and any generated ones to show once).
 pub struct SecretInput {
     pub secrets: SourceSecrets,
@@ -518,15 +690,27 @@ pub fn read_secret_input(form: &FormData) -> Result<SecretInput, String> {
     }
     if form.checked("generate_ingest") {
         let k = util::random_alnum(40);
-        generated.push(("Apprise ingest key".into(), k.clone()));
+        generated.push((INGEST_KEY_LABEL.into(), k.clone()));
         s.ingest_key = Some(k);
         flags.ingest = true;
     } else if let Some(k) = form.text("ingest_key") {
-        if k.len() < 24 || k.len() > 128 || !k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        if !valid_key(&k) {
             return Err("Ingest key must be 24–128 characters of letters, digits, '-' or '_'.".into());
         }
         s.ingest_key = Some(k);
         flags.ingest = true;
+    }
+    if form.checked("generate_hmac") {
+        let k = util::random_alnum(40);
+        generated.push(("Webhook HMAC secret".into(), k.clone()));
+        s.webhook_hmac_secret = Some(k);
+        flags.hmac = true;
+    } else if let Some(k) = form.text("webhook_hmac_secret") {
+        if !valid_key(&k) {
+            return Err("Webhook HMAC secret must be 24–128 characters of letters, digits, '-' or '_'.".into());
+        }
+        s.webhook_hmac_secret = Some(k);
+        flags.hmac = true;
     }
     Ok(SecretInput { secrets: s, flags, generated })
 }
@@ -540,7 +724,7 @@ pub fn merge_secret_flags(
     input: SecretFlags,
     drop_missing: bool,
 ) -> Result<Option<SecretFlags>, String> {
-    let changed = input.api_key || input.webhook || input.ingest || input.login;
+    let changed = input.api_key || input.webhook || input.ingest || input.login || input.hmac;
     if !changed {
         return Ok(None);
     }
@@ -557,6 +741,9 @@ pub fn merge_secret_flags(
         }
         if existing.login && !input.login {
             missing.push("login username/password");
+        }
+        if existing.hmac && !input.hmac {
+            missing.push("webhook HMAC secret");
         }
         if !missing.is_empty() {
             return Err(format!(
@@ -586,6 +773,7 @@ async fn save_source(state: &AppState, f: &AuthForm, existing: Option<Source>) -
         tls_insecure: form.checked("tls_insecure"),
         flags: existing.as_ref().map(|s| s.secret_flags).unwrap_or_default(),
         health: existing.as_ref().map(health_ctx),
+        diag: existing.as_ref().map(diag_ctx),
         version: existing.as_ref().and_then(|s| s.status.as_ref()).and_then(|st| st.app_version.clone()),
         status_at: existing.as_ref().and_then(|s| s.status_at),
     };
@@ -653,14 +841,21 @@ async fn save_source(state: &AppState, f: &AuthForm, existing: Option<Source>) -
         None => (existing.as_ref().and_then(|e| e.sealed_secrets.clone()), old_flags),
     };
     view.flags = flags;
-    if view.webhook_enabled && !flags.webhook {
+    if view.webhook_enabled && app == AppKind::Questarr {
+        if !flags.hmac {
+            fail!("Questarr webhooks are verified only by their signature: generate an HMAC secret or enter the secret Questarr shows.");
+        }
+    } else if view.webhook_enabled && !flags.webhook {
         fail!("Webhooks need credentials: generate them or enter a username and password.");
     }
     if (view.apprise_ingest_enabled || view.ntfy_ingest_enabled) && !flags.ingest {
         fail!("The Apprise/ntfy ingest needs an ingest key: generate one or enter it.");
     }
-    if view.poll_enabled && app == AppKind::Qbittorrent && !flags.login {
-        fail!("Polling qBittorrent needs the WebUI username and password.");
+    if input.flags.hmac && !caps.webhook {
+        fail!(format!("{} does not send webhooks, so a webhook HMAC secret does not apply.", app.display_name()));
+    }
+    if view.poll_enabled && app == AppKind::Qbittorrent && !flags.login && !flags.api_key {
+        fail!("Polling qBittorrent needs an API key (qBittorrent 5.2+) or the WebUI username and password.");
     }
     if view.poll_enabled && !flags.api_key && !poll_without_key(app) {
         fail!("Polling needs the application's API key.");
@@ -706,6 +901,19 @@ async fn save_source(state: &AppState, f: &AuthForm, existing: Option<Source>) -
     if !input.generated.is_empty() {
         let host = connector_host(Some(&connector));
         let mut notes = instructions(app, Some(&source.id), &host);
+        let key = input.generated.iter().find(|(l, _)| l == INGEST_KEY_LABEL).map(|(_, v)| v.as_str());
+        let sel = IngestSelection::for_source(
+            app,
+            source.webhook_enabled,
+            source.apprise_ingest_enabled,
+            source.ntfy_ingest_enabled,
+        );
+        let ready =
+            ingest_examples(app, sel, &host, Some(&source.id), key, flags.hmac).into_iter().map(|e| match e.note {
+                Some(n) => format!("Ready to paste — {}: {} ({})", e.label, e.value, n.trim()),
+                None => format!("Ready to paste — {}: {}", e.label, e.value),
+            });
+        notes.splice(0..0, ready);
         notes.insert(
             0,
             "Copy these values into the application now; they are sealed to your connector and cannot be shown again."
@@ -772,7 +980,7 @@ mod tests {
     fn secret_merge_rules() {
         let none = SecretFlags::default();
         let api = SecretFlags { api_key: true, ..none };
-        let all = SecretFlags { api_key: true, webhook: true, ingest: false, login: false };
+        let all = SecretFlags { api_key: true, webhook: true, ..none };
         // nothing entered → keep
         assert_eq!(merge_secret_flags(all, true, none, false), Ok(None));
         // changing one with others set → error
@@ -783,6 +991,41 @@ mod tests {
         assert_eq!(merge_secret_flags(all, true, all, false), Ok(Some(all)));
         // no blob yet → anything goes
         assert_eq!(merge_secret_flags(none, false, api, false), Ok(Some(api)));
+        // HMAC follows the same rules
+        let hmac = SecretFlags { webhook: true, hmac: true, ..none };
+        let hook = SecretFlags { webhook: true, ..none };
+        assert!(merge_secret_flags(hmac, true, hook, false).is_err_and(|e| e.contains("HMAC")));
+        assert_eq!(merge_secret_flags(hook, true, hmac, false), Ok(Some(hmac)));
+        assert_eq!(
+            merge_secret_flags(none, true, SecretFlags { hmac: true, ..none }, true),
+            Ok(Some(SecretFlags { hmac: true, ..none }))
+        );
+    }
+
+    #[test]
+    fn ingest_examples_use_real_host_and_key() {
+        let all = IngestSelection { webhook: true, apprise: true, ntfy: true };
+        let v: Vec<String> = ingest_examples(AppKind::Sonarr, all, "nas", Some("sid"), Some("KEY"), true)
+            .into_iter()
+            .map(|e| e.value)
+            .collect();
+        for want in [
+            "http://nas:8090/hooks/sid",
+            "apprise://nas:8090/KEY",
+            "json://nas:8090/notify/KEY",
+            "http://nas:8090/ntfy",
+            "ntfy://KEY@nas:8090/<topic>?auth=token",
+        ] {
+            assert!(v.iter().any(|x| x == want), "{want}: {v:?}");
+        }
+        // Only enabled inputs, falling back to every supported one.
+        let qb = IngestSelection::for_source(AppKind::Qbittorrent, false, false, false);
+        assert!(!qb.webhook && !qb.apprise && qb.ntfy);
+        let sonarr = IngestSelection::for_source(AppKind::Sonarr, true, false, false);
+        assert!(sonarr.webhook && !sonarr.ntfy);
+        assert!(!uses_api_key(AppKind::Jdownloader) && uses_api_key(AppKind::Qbittorrent));
+        assert!(is_beta(AppKind::Slskd) && !is_beta(AppKind::Sonarr));
+        assert_eq!(unknown_key_hint(0), None);
     }
 
     #[test]

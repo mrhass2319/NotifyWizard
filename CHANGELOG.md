@@ -6,6 +6,57 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-29
+
+### Added
+- **Apprise API v2 ingest:** `POST /notify` with the ingest key in the `X-Apprise-Config-ID` header, so `apprise://host:8090/KEY` works with current Apprise releases. The v1 route `POST /notify/<key>` still works.
+- **Apprise `json://`:** the `message` field is accepted as the body, so `json://host:8090/notify/KEY` works.
+- **Multipart Apprise ingest:** both Apprise routes accept `multipart/form-data` (up to 1 MiB). Attachments are ignored.
+- **ntfy at the server root:** `POST /` (JSON) and `PUT|POST /<topic>`, alongside `/ntfy` and `/ntfy/<topic>`. Apprise's `ntfy://KEY@host:8090/topic?auth=token` and ntfy apps pointed at server `http://host:8090` now work.
+- **More ntfy headers:** RFC 2047 encoded-word headers are decoded, and `X-Message` and `X-Icon` are read. File uploads are not stored; their message comes from `X-Message`.
+- **Signed webhooks (optional):** a per-source HMAC secret makes `/hooks/<source_id>` also require `X-NotifyWizard-Signature: sha256=<hex>` (or `X-Hub-Signature-256`) over the raw body. Basic auth is still required.
+- **Ingest diagnostics:** per-source accepted/rejected counters with the time and reason of the last rejection, plus a per-connector count of requests with an unknown key. They appear in **Connections** and on the source page.
+- **Copy-ready ingest URLs** on the source page, using the connector's real host and port.
+- **"Beta" badges** for JDownloader, Questarr, BookOrbit, Shelfmark and Soulseek (slskd), whose API mapping is not yet verified on all versions.
+- **Questarr newsletters:** the sections "New games" (by `addedAt`), "Games released" (release date in the period; delayed and TBD games are left out) and "Coming soon" (release date in the look-ahead window). All three come from one shared `GET /api/integration/library` fetch, which needs a key with `read` (or `all`) scope.
+- **Signed Questarr webhooks:** Questarr's outbound webhooks (*Settings → Notifications → Outbound Webhooks*) can post to `http://<connector>:8090/hooks/<source_id>`. They authenticate only with the HMAC secret: `X-Questarr-Signature: sha256=…` over `"<timestamp>.<body>"`, with `X-Questarr-Timestamp` within ±5 minutes, and no Basic auth. Either paste NotifyWizard's generated secret into Questarr, or copy Questarr's `whsec_…` secret into the source. Mapping:
+  - `download.completed` → Imported
+  - `download.failed` → Download failed
+  - `import.failed` → Import failed
+  - `game.released` → Request available
+  - `game.delayed` → Generic "Release delayed: …"
+  - `webhook.test` → Test
+
+  Retries are de-duplicated by delivery id. While webhooks are enabled, polling no longer derives Imported or Download failed.
+- **Questarr health:**
+  - `/api/integration/ping` checks the key: expired is an error; expiring within 14 days, or a `requests`-only scope, is a warning.
+  - `/api/ready` checks the database and IGDB.
+  - Polling adds a library notice, e.g. "Library: 42 games (10 wanted, 30 owned, …)".
+- **qBittorrent API key** (qBittorrent 5.2+), sent as `Authorization: Bearer`, as an alternative to the WebUI login.
+- **`notifywizard doctor`:** a read-only ✔/⚠/✖ configuration check for the hub (environment) or for a connector (`--connector <connector.toml>`, including a TLS handshake with the hub). It exits non-zero on any ✖.
+
+### Changed
+- The source form only shows the inputs, secrets and options the selected app supports.
+- Template editor: the variable palette is grouped by namespace in collapsible sections, so it no longer needs a page reload. The **Dark** preview applies the email layout's real `prefers-color-scheme: dark` styles instead of inverting colours.
+- A **403** from an app is now reported as `access denied by upstream: <reason>`, separately from a 401 (`upstream authentication failed (check the API key / credentials)`). The reason is sanitized and capped at 160 characters.
+- BookOrbit and Shelfmark keep polling when the key may not read requests. They report a health warning instead, e.g. "API key lacks book_request_access permission".
+- `--env-file` accepts group-readable files (`0640`, as installed by `install.sh`). Group-writable or other-accessible files are still refused.
+- `minijinja` upgraded from 2.x to 3.1.
+- CI: the e2e smoke test sends through the real Python Apprise library (hash-pinned in `scripts/requirements-e2e.txt`) using `apprise://`, `json://` and `ntfy://`. The pins require Python 3.10+ and urllib3 2.8+ (patched advisories).
+- CodeQL uses a config that ignores test code, fuzz targets and scripts.
+- The `main` branch now requires status checks.
+- The release notes footer now has getting-started steps: verify the download, install, run `doctor`, and initialise the wiki once.
+
+### Security
+- Optional HMAC-SHA256 webhook signatures (see Added). Prefix and hex are case-insensitive and compared in constant time. A wrong or missing signature returns `401` with reason `invalid signature`.
+- Upstream 403 reasons are stripped of control characters, and URLs, e-mail addresses and token-like words become `[redacted]` before they reach the hub.
+- After a failed qBittorrent login, further logins for that source are paused for 15 minutes to avoid qBittorrent's IP ban. Changing the credentials ends the pause.
+- Fuzzing: cargo-fuzz targets (`apprise_ingest`, `apprise_url`, `ntfy_parse`, `template_render`) run in a weekly workflow (`fuzz.yml`, also runnable on demand).
+- A new test, `sandbox_environment_stays_minimal`, re-verifies the template sandbox under MiniJinja 3. It checks there are no built-in filters, tests or globals, that the recursion limit holds, that auto-escaping is on, and the whitespace settings.
+
+### Fixed
+- JDownloader: `queryPackages` now sends `{"params": [...]}`. A bare JSON array was answered with HTTP 500.
+
 ## [0.2.0] - 2026-12-29
 
 ### Added
@@ -66,7 +117,8 @@ First public release of **NotifyWizard**.
 - **Packaging:** a single static `notifywizard` executable for Linux x86_64 and aarch64, an idempotent `install.sh` and hardened systemd units (exposure score 1.4).
 - **Supply chain:** CI (fmt, clippy, tests, end-to-end), cargo-deny, CodeQL, OpenSSF Scorecard, Dependabot, SHA-256 checksums, SPDX SBOM and build-provenance attestations for releases.
 
-[Unreleased]: https://github.com/mrhass2319/NotifyWizard/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/mrhass2319/NotifyWizard/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/mrhass2319/NotifyWizard/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/mrhass2319/NotifyWizard/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/mrhass2319/NotifyWizard/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/mrhass2319/NotifyWizard/releases/tag/v0.1.0

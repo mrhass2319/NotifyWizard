@@ -135,6 +135,7 @@ impl AppKind {
                 | AppKind::BookOrbit
                 | AppKind::Audiobookshelf
                 | AppKind::Shelfmark
+                | AppKind::Questarr
         )
     }
 
@@ -386,6 +387,10 @@ pub struct SourceSecrets {
     /// Password for apps that use login instead of API keys (qBittorrent, JDownloader).
     #[serde(default)]
     pub password: Option<String>,
+    /// Optional HMAC-SHA256 secret; when set, webhooks must carry a valid
+    /// `X-NotifyWizard-Signature: sha256=<hex>` (or `X-Hub-Signature-256`) over the raw body.
+    #[serde(default)]
+    pub webhook_hmac_secret: Option<String>,
 }
 
 /// Source configuration as delivered from hub to connector.
@@ -449,6 +454,17 @@ pub struct SourceStatus {
     /// Health checks reported by the upstream app (e.g. Servarr `/api/v3/health`).
     #[serde(default)]
     pub health: Vec<HealthCheck>,
+    /// Ingest/webhook requests accepted for this source since connector start.
+    #[serde(default)]
+    pub ingest_accepted: u64,
+    /// Requests that matched this source but were refused (toggle off, bad payload, bad signature...).
+    #[serde(default)]
+    pub ingest_rejected: u64,
+    #[serde(default)]
+    pub last_rejected_at: Option<DateTime<Utc>>,
+    /// Short, secret-free reason for the last refusal.
+    #[serde(default)]
+    pub last_rejected_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -495,14 +511,19 @@ pub enum NewsletterSection {
     NewAudiobooks,
     /// Audiobookshelf podcast episodes.
     NewPodcastEpisodes,
-    /// Sonarr/Radarr/Lidarr calendar for the next period.
+    /// Sonarr/Radarr/Lidarr calendar for the next period; Questarr games
+    /// whose release date falls in the next period.
     ComingSoon,
     /// BookOrbit/Shelfmark requests completed in the period.
     RequestsFulfilled,
+    /// Questarr: games added to the library in the period.
+    NewGames,
+    /// Questarr: games released in the period.
+    GamesReleased,
 }
 
 impl NewsletterSection {
-    pub const ALL: [NewsletterSection; 10] = [
+    pub const ALL: [NewsletterSection; 12] = [
         NewsletterSection::NewSeries,
         NewsletterSection::NewEpisodes,
         NewsletterSection::NewMovies,
@@ -513,6 +534,8 @@ impl NewsletterSection {
         NewsletterSection::NewPodcastEpisodes,
         NewsletterSection::ComingSoon,
         NewsletterSection::RequestsFulfilled,
+        NewsletterSection::NewGames,
+        NewsletterSection::GamesReleased,
     ];
 
     pub fn slug(self) -> String {
@@ -535,6 +558,8 @@ impl NewsletterSection {
             NewsletterSection::NewPodcastEpisodes => "New podcast episodes",
             NewsletterSection::ComingSoon => "Coming soon",
             NewsletterSection::RequestsFulfilled => "Requests fulfilled",
+            NewsletterSection::NewGames => "New games",
+            NewsletterSection::GamesReleased => "Games released",
         }
     }
 
@@ -548,6 +573,7 @@ impl NewsletterSection {
             AppKind::BookOrbit => &[NewBooks, RequestsFulfilled],
             AppKind::Audiobookshelf => &[NewBooks, NewAudiobooks, NewPodcastEpisodes],
             AppKind::Shelfmark => &[NewBooks, RequestsFulfilled],
+            AppKind::Questarr => &[NewGames, GamesReleased, ComingSoon],
             _ => &[],
         }
     }
@@ -628,10 +654,13 @@ pub struct NewsletterItem {
     pub poster_url: Option<String>,
     /// Public https link (IMDb/TMDB/TVDB/MusicBrainz/OpenLibrary); never the LAN app URL.
     pub link: Option<String>,
-    /// When it was added/imported, or the air/release date for `ComingSoon`.
+    /// When it was added/imported, or the air/release date for `ComingSoon` and `GamesReleased`.
     pub date: Option<DateTime<Utc>>,
     /// Number of grouped child items (e.g. episodes for one series).
     pub count: Option<u32>,
+    /// Short library status, e.g. "Wanted" or "Owned" for a Questarr game.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -711,6 +740,10 @@ pub mod protocol {
     pub struct StatusReport {
         pub connector_version: String,
         pub sources: Vec<SourceStatus>,
+        /// Ingest requests with an unknown key/credentials since connector start
+        /// (cannot be attributed to a source).
+        #[serde(default)]
+        pub unknown_key_rejections: u64,
     }
 
     /// Max events per batch accepted by the hub.

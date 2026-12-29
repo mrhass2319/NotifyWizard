@@ -127,6 +127,7 @@ impl Fx {
             last_seen: None,
             revoked: false,
             token_hash: util::sha256_hex(&token),
+            unknown_key_rejections: 0,
         };
         self.state.repo.ws_put(ws, &cid, &c).await.expect("connector");
         self.state

@@ -3,6 +3,7 @@
 use axum::extract::{Path, State};
 use axum::http::{header, HeaderMap, HeaderValue};
 use axum::response::Response;
+use minijinja::value::Serde;
 use minijinja::{context, Value};
 use shared_types::{AppKind, NewsletterDetail, NewsletterSection};
 use templates::{NewsletterContext, RenderContext};
@@ -59,15 +60,15 @@ pub async fn list(State(state): State<AppState>, ctx: AuthCtx, headers: HeaderMa
             .iter()
             .filter(|s| s.enabled)
             .filter_map(|s| sources.iter().find(|x| x.id == s.source_id))
-            .map(|s| context! { name => s.name, slug => s.app.slug() })
+            .map(|s| context! { name => &s.name, slug => s.app.slug() })
             .collect();
         cards.push(context! {
-            id => n.id, name => n.name, enabled => n.enabled, title => n.title,
+            id => &n.id, name => &n.name, enabled => n.enabled, title => &n.title,
             schedule => n.schedule.describe(),
             next_run => n.enabled.then(|| nl::next_run(n, now).map(|t| local_time(n, t))).flatten(),
             last_status => last.as_ref().map(|r| r.status.slug()),
             last_level => last.as_ref().map(|r| r.status.level()),
-            last_at => last.as_ref().map(|r| r.created_at),
+            last_at => last.as_ref().map(|r| Serde(r.created_at)),
             last_key => last.as_ref().map(|r| r.period_key.clone()),
             apps => apps,
             destinations => n.destination_ids.len() + usize::from(n.resend_audience.is_some()),
@@ -234,7 +235,7 @@ async fn form_page(
                 })
                 .collect();
             context! {
-                id => s.id, name => s.name, app => s.app.display_name(), slug => s.app.slug(),
+                id => &s.id, name => &s.name, app => s.app.display_name(), slug => s.app.slug(),
                 source_enabled => s.enabled,
                 enabled => cfg.map(|c| c.enabled).unwrap_or(false),
                 sections => sections,
@@ -264,7 +265,7 @@ async fn form_page(
     }
     let customs: Vec<CustomTemplate> = state.repo.ws_list(&ctx.ws).await?;
     for c in customs.iter().filter(|c| c.based_on_key.starts_with("newsletter.")) {
-        tpl.push(context! { value => NewsletterTemplate::Custom(c.id.clone()).form_value(), name => c.name, group => "Custom" });
+        tpl.push(context! { value => NewsletterTemplate::Custom(c.id.clone()).form_value(), name => &c.name, group => "Custom" });
     }
     let current_tpl = n.template.form_value();
     if !tpl
@@ -283,7 +284,7 @@ async fn form_page(
                 DestinationKind::Apprise { .. } => "Markdown / text",
             };
             context! {
-                id => d.id, name => d.name, kind => d.kind.kind_slug(), format => fmt, enabled => d.enabled,
+                id => &d.id, name => &d.name, kind => d.kind.kind_slug(), format => fmt, enabled => d.enabled,
                 checked => n.destination_ids.contains(&d.id),
             }
         })
@@ -291,13 +292,13 @@ async fn form_page(
     let resend: Vec<_> = dests
         .iter()
         .filter(|d| matches!(d.kind, DestinationKind::Resend { .. }))
-        .map(|d| context! { id => d.id, name => d.name })
+        .map(|d| context! { id => &d.id, name => &d.name })
         .collect();
     let runs = if n.id.is_empty() { Vec::new() } else { nl::list_runs(&state.repo, &ctx.ws, &n.id).await? };
     let run_rows: Vec<_> = runs.iter().map(run_row).collect();
     let frequencies: Vec<_> =
         Frequency::ALL.iter().map(|f| context! { slug => f.slug(), label => f.label() }).collect();
-    let weekdays: Vec<_> = nl::WEEKDAYS.iter().enumerate().map(|(i, d)| context! { value => i, label => d }).collect();
+    let weekdays: Vec<_> = nl::WEEKDAYS.iter().enumerate().map(|(i, d)| context! { value => i, label => *d }).collect();
     let timezones = nl::timezone_names();
     let next =
         if n.id.is_empty() || !n.enabled { None } else { nl::next_run(n, util::now()).map(|t| local_time(n, t)) };
@@ -309,17 +310,17 @@ async fn form_page(
         "newsletters",
         context! {
             n => context! {
-                id => n.id, name => n.name, enabled => n.enabled, title => n.title, intro => n.intro, footer => n.footer,
+                id => &n.id, name => &n.name, enabled => n.enabled, title => &n.title, intro => &n.intro, footer => &n.footer,
                 frequency => n.schedule.frequency.slug(), weekday => n.schedule.weekday,
                 day_of_month => n.schedule.day_of_month, hour => n.schedule.hour, minute => n.schedule.minute,
-                timezone => n.schedule.timezone, lookahead_days => n.lookahead_days, skip_if_empty => n.skip_if_empty,
+                timezone => &n.schedule.timezone, lookahead_days => n.lookahead_days, skip_if_empty => n.skip_if_empty,
                 template => current_tpl, schedule => n.schedule.describe(),
                 audience_destination => n.resend_audience.as_ref().map(|a| a.destination_id.clone()),
                 audience_id => n.resend_audience.as_ref().map(|a| a.audience_id.clone()),
             },
             source_groups => groups, details => details, templates => tpl, destinations => dest_rows, resend => resend,
             runs => run_rows, frequencies => frequencies, weekdays => weekdays, timezones => timezones,
-            next_run => next, error => error,
+            next_run => next, error => &error,
         },
     )
     .await?;
@@ -332,9 +333,9 @@ async fn form_page(
 fn run_row(r: &NewsletterRun) -> Value {
     let reported = r.sources.iter().filter(|s| s.state == nl::JobState::Reported).count();
     context! {
-        id => r.id, period_key => r.period_key, status => r.status.slug(), level => r.status.level(),
-        manual => r.manual, created_at => r.created_at, sent_at => r.sent_at, items => r.total_items,
-        sources => r.sources.len(), reported => reported, error => r.error,
+        id => &r.id, period_key => &r.period_key, status => r.status.slug(), level => r.status.level(),
+        manual => r.manual, created_at => Serde(r.created_at), sent_at => Serde(r.sent_at), items => r.total_items,
+        sources => r.sources.len(), reported => reported, error => &r.error,
     }
 }
 
@@ -546,8 +547,8 @@ pub async fn run_page(
                 nl::JobState::TimedOut => "timed out",
             };
             context! {
-                name => s.source_name, app => s.app.display_name(), slug => s.app.slug(),
-                state => state_slug, label => label, items => s.items, error => s.error, reported_at => s.reported_at,
+                name => &s.source_name, app => s.app.display_name(), slug => s.app.slug(),
+                state => state_slug, label => label, items => s.items, error => &s.error, reported_at => Serde(s.reported_at),
             }
         })
         .collect();
@@ -556,7 +557,7 @@ pub async fn run_page(
         .iter()
         .map(|d| {
             let name = dests.iter().find(|x| x.id == d.destination_id).map(|x| x.name.clone());
-            context! { name => name.unwrap_or_else(|| "(deleted)".into()), day => d.day, id => d.delivery_id }
+            context! { name => name.unwrap_or_else(|| "(deleted)".into()), day => &d.day, id => &d.delivery_id }
         })
         .collect();
     let summary = run_row(&run);
@@ -568,7 +569,7 @@ pub async fn run_page(
         "newsletters",
         context! {
             n => context! { id => n.id, name => n.name },
-            run => summary, since => run.since, until => run.until, sources => sources, deliveries => deliveries,
+            run => summary, since => Serde(run.since), until => Serde(run.until), sources => sources, deliveries => deliveries,
             notes => run.notes, broadcast_id => run.broadcast_id,
             subject => run.rendered.as_ref().map(|r| r.subject.clone()),
             has_render => run.rendered.is_some(),

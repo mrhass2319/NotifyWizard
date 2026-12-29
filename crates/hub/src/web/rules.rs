@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
+use minijinja::value::Serde;
 use minijinja::{context, Value};
 use shared_types::{AppKind, EventKind, Severity};
 
@@ -73,7 +74,7 @@ fn grouped_kinds() -> Vec<Value> {
                     context! { slug => k.slug(), name => k.label(), hint => hint }
                 })
                 .collect();
-            context! { name => cat, kinds => kinds }
+            context! { name => *cat, kinds => kinds }
         })
         .collect()
 }
@@ -123,7 +124,7 @@ pub async fn list(State(state): State<AppState>, ctx: AuthCtx, headers: HeaderMa
                 }
             }
             context! {
-                id => r.id, name => r.name, enabled => r.enabled, min_severity => r.min_severity.slug(),
+                id => &r.id, name => &r.name, enabled => r.enabled, min_severity => r.min_severity.slug(),
                 order => r.ext.order,
                 sentence => describe_rule(r, &n),
                 apps => apps.iter().map(|a| context! { slug => a.slug(), name => a.display_name() }).collect::<Vec<_>>(),
@@ -241,7 +242,7 @@ fn test_result(rule: &Rule, sources: &[Source], q: &HashMap<String, String>) -> 
     let checks = routing::explain(rule, &ev, util::now());
     let matched = checks.iter().all(|c| c.passed);
     Some(context! {
-        matched => matched, checks => checks,
+        matched => matched, checks => Serde(checks),
         app => app.slug(), kind => kind.slug(), severity => ev.severity.slug(), origin => routing::origin_slug(ev.origin),
         source => q.get("source").cloned().unwrap_or_default(), title => ev.title, summary => ev.summary,
     })
@@ -266,15 +267,15 @@ async fn form_page(
         "rule_form.html",
         "rules",
         context! {
-            rule => view, error => error, sentence => sentence, test => test,
-            destinations => dests.iter().map(|d| context! { id => d.id, name => d.name, kind => d.kind.kind_slug(), enabled => d.enabled }).collect::<Vec<_>>(),
-            sources => sources.iter().map(|s| context! { id => s.id, name => s.name, app => s.app.display_name(), app_slug => s.app.slug() }).collect::<Vec<_>>(),
+            rule => Serde(view), error => &error, sentence => sentence, test => test,
+            destinations => dests.iter().map(|d| context! { id => &d.id, name => &d.name, kind => d.kind.kind_slug(), enabled => d.enabled }).collect::<Vec<_>>(),
+            sources => sources.iter().map(|s| context! { id => &s.id, name => &s.name, app => s.app.display_name(), app_slug => s.app.slug() }).collect::<Vec<_>>(),
             apps => AppKind::ALL.iter().map(|a| context! { slug => a.slug(), name => a.display_name() }).collect::<Vec<_>>(),
             kinds => EventKind::ALL.iter().map(|k| context! { slug => k.slug(), name => k.label() }).collect::<Vec<_>>(),
             kind_groups => grouped_kinds(),
             origins => routing::ORIGINS.iter().map(|o| context! { slug => routing::origin_slug(*o), name => routing::origin_label(*o) }).collect::<Vec<_>>(),
             severities => SEVERITIES.iter().map(|s| s.slug()).collect::<Vec<_>>(),
-            templates => templates.iter().map(|t| context! { id => t.id, name => t.name }).collect::<Vec<_>>(),
+            templates => templates.iter().map(|t| context! { id => &t.id, name => &t.name }).collect::<Vec<_>>(),
         },
     )
     .await?;

@@ -6,6 +6,7 @@
 //! notifywizard genkey [kid]
 //! notifywizard gentoken
 //! notifywizard rekey <store-dir> [--env-file <path>]
+//! notifywizard doctor [--connector <path>] [--env-file <path>]
 //! notifywizard version
 //! ```
 
@@ -15,6 +16,8 @@ use std::process::ExitCode;
 use anyhow::{bail, Context};
 use base64::Engine;
 use rand::RngCore;
+
+mod doctor;
 
 const USAGE: &str = "\
 notifywizard — Rust notification hub for the *Arr stack
@@ -33,6 +36,9 @@ COMMANDS:
     rekey <store-dir>   Re-encrypt every object under the FIRST key in
                         NOTIFYWIZARD_MASTER_KEYS(_FILE). Stop the service first.
                         Hub store: $NOTIFYWIZARD_DATA_DIR; connector: <data_dir>/store
+    doctor              Read-only configuration check with a ✔/⚠/✖ checklist;
+                        exits non-zero on any ✖. Checks the hub environment, or
+                        a connector with --connector <path to connector.toml>.
     version             Print the version.
     help                Show this help.
 
@@ -84,6 +90,10 @@ fn dispatch(cmd: &str, args: Vec<String>) -> anyhow::Result<()> {
             })?;
             println!("re-encrypted {n} objects under the primary key; you can now drop old keys from the key file");
             Ok(())
+        }
+        "doctor" => {
+            let rest = take_env_file(args)?;
+            doctor::run(rest)
         }
         "genkey" => {
             let kid = args.first().map(String::as_str).unwrap_or("k1");
@@ -149,9 +159,10 @@ fn load_env_file(path: &Path) -> anyhow::Result<()> {
 fn check_permissions(path: &Path) -> anyhow::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let mode = std::fs::metadata(path).with_context(|| format!("reading {}", path.display()))?.permissions().mode();
-    if mode & 0o077 != 0 {
+    // Group read is allowed: install.sh ships env files as root:notifywizard 0640.
+    if mode & 0o037 != 0 {
         bail!(
-            "{} is readable by group/others (mode {:o}); run: chmod 600 {}",
+            "{} is writable by group or accessible by others (mode {:o}); run: chmod 600 {}",
             path.display(),
             mode & 0o777,
             path.display()
@@ -209,5 +220,6 @@ mod tests {
     fn unknown_command_fails() {
         assert!(dispatch("bogus", vec![]).is_err());
         assert!(dispatch("hub", vec!["--nope".into()]).is_err());
+        assert!(dispatch("doctor", vec!["--nope".into()]).is_err());
     }
 }

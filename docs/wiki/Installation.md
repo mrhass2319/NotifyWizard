@@ -41,7 +41,7 @@ sha256sum -c --ignore-missing SHA256SUMS
 Releases also carry **build provenance attestations** (tarballs and bare binaries) and an **SBOM attestation** (tarballs), signed via Sigstore by the project's `release` workflow. They prove the artifact was built by GitHub Actions from the tagged source:
 
 ```bash
-gh attestation verify notifywizard-0.2.0-linux-x86_64.tar.gz --repo mrhass2319/NotifyWizard
+gh attestation verify notifywizard-0.2.1-linux-x86_64.tar.gz --repo mrhass2319/NotifyWizard
 ```
 
 > [!TIP]
@@ -50,8 +50,8 @@ gh attestation verify notifywizard-0.2.0-linux-x86_64.tar.gz --repo mrhass2319/N
 ## Installer script (recommended)
 
 ```bash
-tar xzf notifywizard-0.2.0-linux-x86_64.tar.gz
-cd notifywizard-0.2.0-linux-x86_64
+tar xzf notifywizard-0.2.1-linux-x86_64.tar.gz
+cd notifywizard-0.2.1-linux-x86_64
 sudo ./install.sh                     # hub + connector on this machine
 ```
 

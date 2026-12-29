@@ -138,6 +138,7 @@ pub async fn enroll(
         last_seen: Some(now),
         revoked: false,
         token_hash: token_hash.clone(),
+        unknown_key_rejections: 0,
     };
     state.repo.ws_put(&ws, &c.id, &c).await?;
     state
@@ -221,23 +222,34 @@ pub async fn events(State(state): State<AppState>, headers: HeaderMap, body: Byt
             None => duplicates += 1,
         }
     }
-    touch_connector(&state, &auth, None).await;
+    touch_connector(&state, &auth, None, None).await;
     Ok(Json(EventBatchResponse { accepted, duplicates, rejected }))
 }
 
-async fn touch_connector(state: &AppState, auth: &ConnectorAuth, version: Option<String>) {
+async fn touch_connector(
+    state: &AppState,
+    auth: &ConnectorAuth,
+    version: Option<String>,
+    unknown_key_rejections: Option<u64>,
+) {
     let now = util::now();
     let res = state
         .repo
         .ws_update::<Connector, _>(&auth.ws, &auth.connector.id, |c| {
             let mut c = c?;
             let fresh = c.last_seen.is_some_and(|t| now - t < chrono::Duration::seconds(30));
-            if fresh && version.as_ref().is_none_or(|v| *v == c.version) {
+            if fresh
+                && version.as_ref().is_none_or(|v| *v == c.version)
+                && unknown_key_rejections.is_none_or(|n| n == c.unknown_key_rejections)
+            {
                 return None;
             }
             c.last_seen = Some(now);
             if let Some(v) = &version {
                 c.version = v.clone();
+            }
+            if let Some(n) = unknown_key_rejections {
+                c.unknown_key_rejections = n;
             }
             Some(c)
         })
@@ -250,6 +262,7 @@ async fn touch_connector(state: &AppState, auth: &ConnectorAuth, version: Option
 fn sanitize_status(mut s: shared_types::SourceStatus) -> shared_types::SourceStatus {
     s.app_version = s.app_version.map(|v| util::truncate(&v, 64));
     s.last_error = s.last_error.map(|v| util::truncate(&v, 500));
+    s.last_rejected_reason = s.last_rejected_reason.map(|v| util::truncate(&v, 200));
     s.capabilities.events.truncate(64);
     s.health.truncate(MAX_HEALTH);
     for h in &mut s.health {
@@ -281,7 +294,7 @@ pub async fn newsletter_report(
     }
     use crate::newsletter::ReportError;
     let res = crate::newsletter::accept_report(&state.delivery, &auth.ws, &auth.connector.id, report).await?;
-    touch_connector(&state, &auth, None).await;
+    touch_connector(&state, &auth, None, None).await;
     match res {
         Ok(()) => Ok(Json(json!({ "accepted": true }))),
         Err(ReportError::UnknownJob) => Err(ApiError(StatusCode::NOT_FOUND, "unknown job")),
@@ -317,6 +330,12 @@ pub async fn status(State(state): State<AppState>, headers: HeaderMap, body: Byt
             updated += 1;
         }
     }
-    touch_connector(&state, &auth, Some(util::truncate(&report.connector_version, 64))).await;
+    touch_connector(
+        &state,
+        &auth,
+        Some(util::truncate(&report.connector_version, 64)),
+        Some(report.unknown_key_rejections),
+    )
+    .await;
     Ok(Json(json!({ "updated": updated })))
 }

@@ -19,7 +19,7 @@ This page takes you from zero to a working notification in about five minutes on
 Pick the version and architecture, then download the tarball and the checksum file from the [Releases page](https://github.com/mrhass2319/NotifyWizard/releases):
 
 ```bash
-VER=0.2.0
+VER=0.2.1
 ARCH=$(uname -m)            # x86_64 or aarch64
 BASE=https://github.com/mrhass2319/NotifyWizard/releases/download/v$VER
 curl -fLO "$BASE/notifywizard-$VER-linux-$ARCH.tar.gz"
@@ -91,7 +91,7 @@ After enrolment you land on the **dashboard**. Its *Get started* checklist walks
 
 **Connections → Add source**: choose *Sonarr* (or any app), the connector, the base URL (for example `http://192.168.1.10:8989`) and the API key. The source page then shows a webhook URL, username and password. In Sonarr, go to *Settings → Connect → + → Webhook*, paste them, and click **Test**.
 
-Download clients (qBittorrent, slskd, JDownloader) and Questarr are polled instead of sending webhooks. Apps that only publish to Apprise or ntfy use the [ntfy-compatible ingest](ntfy-Ingest). Details for every app: [Connecting Apps](Connecting-Apps).
+Download clients (qBittorrent, slskd, JDownloader) are polled instead of sending webhooks. Questarr is polled and can also send signed webhooks. Apps that only publish to Apprise or ntfy use the [ntfy-compatible ingest](ntfy-Ingest). Details for every app: [Connecting Apps](Connecting-Apps).
 
 ## 7. Add a destination and a rule
 

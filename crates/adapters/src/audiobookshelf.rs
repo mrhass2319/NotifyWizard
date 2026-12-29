@@ -65,7 +65,7 @@ pub(crate) async fn poll(api: &Api<'_>, state: &mut PollState) -> Result<PollOut
     }
     state.snapshot.insert("abs_added".into(), Value::Object(current));
     state.primed = true;
-    Ok(PollOutput { events, version })
+    Ok(PollOutput { events, version, warnings: Vec::new() })
 }
 
 /// Recognise Audiobookshelf's default notification titles.

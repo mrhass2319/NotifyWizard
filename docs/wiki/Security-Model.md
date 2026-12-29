@@ -75,6 +75,7 @@ Workspace data is reachable only with a workspace ID taken from an authorized se
 | Other headers | `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, COOP, HSTS (with HTTPS), `Cache-Control: no-store` on HTML |
 | CSRF | Every POST checks `Origin`/`Referer` against the public URL **and** a per-session token (constant-time compare). Pre-login forms use a double-submit cookie |
 | Template previews | Rendered in a sandboxed iframe with their own CSP |
+| Templates | Restricted MiniJinja 3.1: no loader, no built-in filters, tests or globals beyond the allow-list, output escaping, fuel and recursion limits. A regression test guards the sandbox across engine upgrades (see [Rules and Templates → Language restrictions](Rules-and-Templates#language-restrictions)) |
 | HTML output | Sanitized by ammonia; see [Rules and Templates](Rules-and-Templates#html-safety) |
 
 ## Secrets handling
@@ -91,7 +92,11 @@ Workspace data is reachable only with a workspace ID taken from an authorized se
 - Can post events only for its own sources; size limits are enforced.
 - Can pin the hub's CA (`hub_ca` / `hub_ca_file`) so that public CAs are not trusted for hub connections.
 - Webhooks require per-source HTTP Basic credentials; bodies are capped at 1 MiB; repeated auth failures yield HTTP 429.
-- Polling is **GET only**, pinned to the source's origin, JSON-only with a 4 MiB cap; API keys travel in headers, never in query strings.
+- **Optional webhook signatures** *(v0.2.1)*: with a per-source HMAC secret (sealed to the connector like other secrets), `/hooks/<source_id>` also requires `X-NotifyWizard-Signature: sha256=<hex>` (or `X-Hub-Signature-256`). This is an HMAC-SHA256 over the raw body, compared in constant time. It adds integrity and proof of the sender on top of Basic auth, but it doesn't prevent replay: there is no timestamp or nonce.
+- Ingest keys travel in headers (`Authorization`, or `X-Apprise-Config-ID` for Apprise API v2) or in the Apprise v1 path. The ntfy ingest refuses `?auth=` query credentials with 400, so keys don't end up in access logs.
+- Polling is read-only and pinned to the source's origin, JSON-only with a 4 MiB cap. It uses `GET`, except for qBittorrent's login and JDownloader's read-only package query (`POST`). API keys travel in headers, never in query strings.
+- Upstream error text is never forwarded verbatim. Since v0.2.1, a 403 reason is cut to 160 characters, control characters are removed, and URLs, e-mail addresses and token-like words are replaced by `[redacted]`. Failed qBittorrent logins pause further attempts for 15 minutes.
+- Ingest diagnostics carry only counts, timestamps and fixed reason strings, never payloads or keys.
 - Events never contain filesystem paths, API keys or email addresses.
 
 ## SSRF-safe egress
@@ -143,7 +148,8 @@ systemd-analyze security notifywizard-hub
 |---|---|
 | Language | 100% Rust; workspace lint `unsafe_code = "forbid"` |
 | TLS | rustls only; `openssl-sys` and `native-tls` are **banned** in `deny.toml` |
-| CI | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --locked`, end-to-end smoke tests (plain and TLS), shellcheck, CodeQL, dependency review and OpenSSF Scorecard; actions pinned by commit SHA, runners hardened with `step-security/harden-runner` |
+| CI | `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --locked`, end-to-end smoke tests (plain and TLS, since v0.2.1 also with the real Python Apprise client, hash-pinned via `pip --require-hashes`), shellcheck, CodeQL (test code, fuzz targets and scripts excluded via `.github/codeql/codeql-config.yml`), dependency review and OpenSSF Scorecard; actions pinned by commit SHA, runners hardened with `step-security/harden-runner`. `main` requires the status checks to pass |
+| Fuzzing | *(v0.2.1)* cargo-fuzz (libFuzzer) targets in `fuzz/`: `apprise_ingest`, `apprise_url`, `ntfy_parse`, `template_render`. The `fuzz` workflow runs them weekly and on demand, and uploads crash artifacts |
 | `cargo deny` | RustSec advisories (yanked crates denied), license allow-list, unknown registries and git sources denied, wildcard dependencies denied |
 | Releases | `release` workflow on `v*` tags (tag must match the Cargo version): tests, static musl build, `SHA256SUMS`, SPDX SBOM, build provenance and SBOM attestations (Sigstore) |
 | Dependencies | Dependabot updates |

@@ -3,12 +3,12 @@
 The **hub** is configured entirely through environment variables. The **connector** reads a TOML file plus a few environment variables. Both accept `--env-file <path>` to load `KEY=VALUE` lines from a file.
 
 > [!NOTE]
-> `--env-file` files must be `chmod 600` (not group/other readable). Variables already present in the process environment take precedence over the file.
+> `--env-file` files must not be group-writable or accessible by others: `0600`, or `0640` (group-read) since v0.2.1. Check a configuration with [`notifywizard doctor`](Operations#doctor). Variables already present in the process environment take precedence over the file.
 
 Boolean variables accept `1`/`true`/`yes`/`on` and `0`/`false`/`no`/`off` (case-insensitive).
 
 > [!NOTE]
-> **v0.2.0** adds no environment variables and no `connector.toml` keys. Newsletters, the URL builder, health checks and the ntfy ingest need no extra configuration. Their settings live in the UI and are stored in the encrypted store, and new source settings (app login, ntfy ingest, newsletter jobs) reach the connector through its normal sync.
+> **v0.2.0** and **v0.2.1** add no environment variables and no `connector.toml` keys. In v0.2.1, the webhook HMAC secret and the qBittorrent API key are per-source settings in the UI, like the other app secrets. Newsletters, the URL builder, health checks and the ntfy ingest need no extra configuration. Their settings live in the UI and are stored in the encrypted store, and new source settings (app login, ntfy ingest, newsletter jobs) reach the connector through its normal sync.
 
 ## Hub environment variables
 

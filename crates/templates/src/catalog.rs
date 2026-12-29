@@ -114,7 +114,8 @@ pub mod fields {
     /// `host`, `count`, `items`, plus generic `message`.
     pub const JDOWNLOADER: &[&str] = &["package", "name", "files_count", "size_bytes", "host", "count", "items"];
     /// FIELDS (questarr): `game`, `platform`, `year`, `request_user`, `quality`,
-    /// `size_bytes`, `indexer`, `download_client`, `app_url`, `poster_url`, plus generic `message`.
+    /// `size_bytes`, `indexer`, `download_client`, `app_url`, `poster_url`,
+    /// `download_title`, `reason`, `release_date`, `status`, plus generic `message`.
     pub const QUESTARR: &[&str] = &[
         "game",
         "platform",
@@ -126,6 +127,10 @@ pub mod fields {
         "download_client",
         "app_url",
         "poster_url",
+        "download_title",
+        "reason",
+        "release_date",
+        "status",
     ];
 }
 
@@ -252,6 +257,9 @@ const QUESTARR_ROWS: &[Row] = &[
     INDEXER,
     CLIENT,
     r("Requested by", "request_user"),
+    r("Download", "download_title"),
+    r("Release date", "release_date"),
+    r("Reason", "reason"),
     DETAILS,
 ];
 const GENERIC: &[Row] = &[
@@ -361,6 +369,8 @@ fn specs() -> Vec<Spec> {
         (EventKind::DownloadCompleted, "Downloaded: "),
         (EventKind::Imported, "Imported: "),
         (EventKind::DownloadFailed, "Download failed: "),
+        (EventKind::ImportFailed, "Import failed: "),
+        (EventKind::RequestAvailable, "Released: "),
         (EventKind::RequestCreated, "New request: "),
         (EventKind::HealthIssue, "Health issue: "),
     ] {

@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use anyhow::{bail, Context};
@@ -188,6 +189,8 @@ pub type SourceMap = HashMap<String, Arc<ActiveSource>>;
 pub struct Registry {
     sources: RwLock<Arc<SourceMap>>,
     status: Mutex<HashMap<String, SourceStatus>>,
+    /// Ingest/webhook attempts with an unknown key or bad credentials.
+    unknown_key_rejections: AtomicU64,
 }
 
 impl Registry {
@@ -211,14 +214,40 @@ impl Registry {
         f(entry)
     }
 
-    pub fn record_webhook(&self, id: &str) {
-        self.with_status(id, |s| s.last_webhook_at = Some(Utc::now()));
+    /// A webhook / ingest request for this source was accepted.
+    pub fn record_accepted(&self, id: &str) {
+        self.with_status(id, |s| {
+            s.last_webhook_at = Some(Utc::now());
+            s.ingest_accepted = s.ingest_accepted.saturating_add(1);
+        });
+    }
+
+    /// A request matched this source but was refused. `reason` must be short and secret-free.
+    pub fn record_rejected(&self, id: &str, reason: &'static str) {
+        self.with_status(id, |s| {
+            s.ingest_rejected = s.ingest_rejected.saturating_add(1);
+            s.last_rejected_at = Some(Utc::now());
+            s.last_rejected_reason = Some(reason.to_owned());
+        });
+    }
+
+    /// A request carried an unknown key or bad credentials (not attributable to a source).
+    pub fn record_unknown_key(&self) {
+        self.unknown_key_rejections.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn unknown_key_rejections(&self) -> u64 {
+        self.unknown_key_rejections.load(Ordering::Relaxed)
     }
 
     pub fn record_poll_ok(&self, mut status: SourceStatus) {
         let id = status.source_id.clone();
         self.with_status(&id, |s| {
             status.last_webhook_at = s.last_webhook_at;
+            status.ingest_accepted = s.ingest_accepted;
+            status.ingest_rejected = s.ingest_rejected;
+            status.last_rejected_at = s.last_rejected_at;
+            status.last_rejected_reason = s.last_rejected_reason.take();
             *s = status;
         });
     }
@@ -298,6 +327,37 @@ mod tests {
         assert!(!format!("{cfg:?}").contains("tok\""), "token must not appear in Debug output");
         assert!(Config::parse("hub_url = \"http://hub.example.org\"\ndata_dir = \"/x\"\n").is_err());
         assert!(Config::parse("hub_url = \"https://hub\"\ndata_dir = \"/x\"\nunknown = 1\n").is_err());
+    }
+
+    #[test]
+    fn ingest_counters_survive_polls() {
+        let registry = Registry::default();
+        let cfg = SourceConfig {
+            id: "a".into(),
+            name: "a".into(),
+            app: shared_types::AppKind::Sonarr,
+            base_url: "http://sonarr.lan".into(),
+            enabled: true,
+            webhook_enabled: true,
+            poll_enabled: true,
+            apprise_ingest_enabled: false,
+            poll_interval_secs: 60,
+            tls_insecure: false,
+            ntfy_ingest_enabled: false,
+            sealed_secrets: None,
+            revision: 1,
+        };
+        let src = Arc::new(ActiveSource { cfg, secrets: LocalSecrets::default() });
+        registry.replace([("a".to_owned(), src)].into_iter().collect());
+        registry.record_accepted("a");
+        registry.record_rejected("a", "invalid payload");
+        registry.record_poll_ok(SourceStatus { source_id: "a".into(), reachable: true, ..Default::default() });
+        registry.record_unknown_key();
+        let st = registry.statuses();
+        assert_eq!((st[0].ingest_accepted, st[0].ingest_rejected), (1, 1));
+        assert!(st[0].reachable && st[0].last_webhook_at.is_some() && st[0].last_rejected_at.is_some());
+        assert_eq!(st[0].last_rejected_reason.as_deref(), Some("invalid payload"));
+        assert_eq!(registry.unknown_key_rejections(), 1);
     }
 
     #[test]

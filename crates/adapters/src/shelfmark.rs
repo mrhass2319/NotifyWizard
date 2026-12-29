@@ -1,22 +1,39 @@
 //! Shelfmark: no structured webhooks; polls requests and recognises its
 //! Apprise notification titles.
 
-use shared_types::{AppKind, EventKind, Origin, PollState};
+use shared_types::{AppKind, EventKind, HealthCheck, Origin, PollState};
 
 use crate::event::{s, EventCtx};
+use crate::health::optional;
 use crate::http::Api;
 use crate::requests::{book_request_items, diff_requests};
 use crate::servarr::common::PollOutput;
 use crate::AdapterError;
 
+const REQUESTS: &str = "/api/requests";
+
 pub(crate) async fn poll(api: &Api<'_>, state: &mut PollState) -> Result<PollOutput, AdapterError> {
     let ctx = EventCtx { app: AppKind::Shelfmark, source_id: &api.spec.id, origin: Origin::Poll };
     let status = api.get("/api/status", &[]).await?;
     let version = s(&status, "version").map(str::to_owned);
-    let list = api.get("/api/requests", &[]).await?;
-    let events = diff_requests(&ctx, state, state.primed, book_request_items(&list));
+    let mut warnings = Vec::new();
+    let list = optional(api.get(REQUESTS, &[]).await, &mut warnings, "requests", "requests")?;
+    let events = match list {
+        Some(list) => {
+            let primed = state.primed && state.snapshot.contains_key("requests");
+            diff_requests(&ctx, state, primed, book_request_items(&list))
+        }
+        None => Vec::new(),
+    };
     state.primed = true;
-    Ok(PollOutput { events, version })
+    Ok(PollOutput { events, version, warnings })
+}
+
+/// Health-side check of the requests endpoint (only permission problems are reported).
+pub(crate) async fn probe_requests(api: &Api<'_>) -> Result<Vec<HealthCheck>, AdapterError> {
+    let mut warnings = Vec::new();
+    let _ = optional(api.get(REQUESTS, &[]).await, &mut warnings, "requests", "requests");
+    Ok(warnings)
 }
 
 /// Recognise Shelfmark request/download notifications by their wording.

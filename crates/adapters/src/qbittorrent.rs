@@ -1,10 +1,15 @@
 //! qBittorrent WebUI API v2 (read-only).
 //!
-//! * Login: `POST /api/v2/auth/login` (form `username`/`password`), a
-//!   documented read-safe call. The session cookie (`SID`, or `QBT_SID_<port>`
-//!   on newer releases) is kept in process memory only, never persisted or
-//!   logged. Without a username the adapter assumes "bypass authentication
-//!   for clients on localhost/whitelisted subnets" is enabled.
+//! * API key (qBittorrent 5.2+): when `api_key` is configured it is sent as
+//!   `Authorization: Bearer <key>` on every request and no login is made.
+//! * Otherwise login: `POST /api/v2/auth/login` (form `username`/`password`),
+//!   a documented read-safe call. It may answer `200 Ok.` or `204` with an
+//!   empty body. The session cookie (`SID`, or `QBT_SID_<port>` on newer
+//!   releases) is kept in process memory only, never persisted or logged.
+//!   A failed login (401/403/`Fails.`) pauses further logins for this source
+//!   and credentials for [`LOGIN_BACKOFF`], because qBittorrent bans IPs after
+//!   repeated failures. Without a username the adapter assumes "bypass
+//!   authentication for clients on localhost/whitelisted subnets" is enabled.
 //! * Version: `GET /api/v2/app/version` (text/plain).
 //! * Torrents: `GET /api/v2/torrents/info?sort=added_on&reverse=true&limit=500`.
 //! * Health: `GET /api/v2/transfer/info` (`connection_status`) and
@@ -12,6 +17,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use chrono::Utc;
 use reqwest::header::{HeaderName, HeaderValue, COOKIE, SET_COOKIE};
@@ -29,12 +35,45 @@ use crate::AdapterError;
 /// A torrent stalled while downloading for this long is reported once.
 const STALL_AFTER_SECS: i64 = 30 * 60;
 
+/// How long logins are paused after a failed one (qBittorrent bans IPs after repeated failures).
+pub(crate) const LOGIN_BACKOFF: Duration = Duration::from_secs(15 * 60);
+
 type Sessions = Mutex<HashMap<String, (String, SecretString)>>;
+type Backoffs = Mutex<HashMap<String, (String, Instant)>>;
 
 /// In-memory session cookies keyed by source id: `(fingerprint, "name=value")`.
 fn sessions() -> &'static Sessions {
     static S: OnceLock<Sessions> = OnceLock::new();
     S.get_or_init(Default::default)
+}
+
+/// Last failed login per source id: `(fingerprint, when)`.
+fn backoffs() -> &'static Backoffs {
+    static B: OnceLock<Backoffs> = OnceLock::new();
+    B.get_or_init(Default::default)
+}
+
+/// Time left before another login may be attempted after a failure at `failed_at`.
+fn backoff_left(failed_at: Instant, now: Instant) -> Option<Duration> {
+    LOGIN_BACKOFF.checked_sub(now.saturating_duration_since(failed_at)).filter(|d| !d.is_zero())
+}
+
+/// Remaining backoff for this source, ignored when the credentials changed.
+fn login_paused(id: &str, fp: &str) -> Option<Duration> {
+    let mut map = backoffs().lock().unwrap_or_else(|e| e.into_inner());
+    let (f, at) = map.get(id)?;
+    match backoff_left(*at, Instant::now()).filter(|_| f == fp) {
+        Some(left) => Some(left),
+        None => {
+            map.remove(id);
+            None
+        }
+    }
+}
+
+/// True when the cookie login is used (no API key, a username configured).
+fn uses_login(api: &Api<'_>) -> bool {
+    api.spec.api_key.is_none() && api.spec.username.is_some()
 }
 
 fn fingerprint(api: &Api<'_>) -> String {
@@ -60,6 +99,10 @@ pub(crate) fn session_cookie(f: &Fetched) -> Option<String> {
 
 async fn login(api: &Api<'_>) -> Result<Option<SecretString>, AdapterError> {
     let Some(user) = api.spec.username.as_deref() else { return Ok(None) };
+    let fp = fingerprint(api);
+    if let Some(left) = login_paused(&api.spec.id, &fp) {
+        return Err(AdapterError::LoginBackoff { retry_in_secs: left.as_secs() });
+    }
     let pass = api.spec.password.as_ref().map(|p| p.expose_secret().to_owned()).unwrap_or_default();
     let body = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("username", user)
@@ -67,15 +110,26 @@ async fn login(api: &Api<'_>) -> Result<Option<SecretString>, AdapterError> {
         .finish();
     let f =
         api.post_raw("/api/v2/auth/login", "application/x-www-form-urlencoded", body.into_bytes(), &[], 4096).await?;
-    let f = check_status(f)?;
-    if f.text().trim().eq_ignore_ascii_case("fails.") {
-        return Err(AdapterError::Unauthorized);
-    }
+    let checked = match check_status(f) {
+        Ok(f) if f.text().trim().eq_ignore_ascii_case("fails.") => Err(AdapterError::Unauthorized),
+        other => other,
+    };
+    let f = match checked {
+        Ok(f) => f,
+        Err(e) => {
+            if matches!(e, AdapterError::Unauthorized | AdapterError::Forbidden(_)) {
+                backoffs().lock().unwrap_or_else(|e| e.into_inner()).insert(api.spec.id.clone(), (fp, Instant::now()));
+                sessions().lock().unwrap_or_else(|e| e.into_inner()).remove(&api.spec.id);
+            }
+            return Err(e);
+        }
+    };
+    backoffs().lock().unwrap_or_else(|e| e.into_inner()).remove(&api.spec.id);
     let cookie = session_cookie(&f).map(SecretString::from);
     let mut map = sessions().lock().unwrap_or_else(|e| e.into_inner());
     match &cookie {
         Some(c) => {
-            map.insert(api.spec.id.clone(), (fingerprint(api), c.clone()));
+            map.insert(api.spec.id.clone(), (fp, c.clone()));
         }
         None => {
             map.remove(&api.spec.id);
@@ -85,7 +139,7 @@ async fn login(api: &Api<'_>) -> Result<Option<SecretString>, AdapterError> {
 }
 
 async fn session(api: &Api<'_>, force: bool) -> Result<Option<SecretString>, AdapterError> {
-    if api.spec.username.is_none() {
+    if !uses_login(api) {
         return Ok(None);
     }
     if !force {
@@ -111,7 +165,7 @@ fn cookie_headers(cookie: &Option<SecretString>) -> Result<Vec<(HeaderName, Head
 async fn get(api: &Api<'_>, path: &str, query: &[(&str, &str)], max: usize) -> Result<Fetched, AdapterError> {
     let cookie = session(api, false).await?;
     let f = api.get_raw(path, query, &cookie_headers(&cookie)?, max).await?;
-    if f.status == 403 && api.spec.username.is_some() {
+    if f.status == 403 && uses_login(api) {
         let cookie = session(api, true).await?;
         return check_status(api.get_raw(path, query, &cookie_headers(&cookie)?, max).await?);
     }
@@ -171,7 +225,7 @@ pub(crate) async fn poll(api: &Api<'_>, state: &mut PollState) -> Result<PollOut
     .await?;
     let events = diff_downloads(&ctx, state, state.primed, torrent_items(&list), STALL_AFTER_SECS, Utc::now());
     state.primed = true;
-    Ok(PollOutput { events, version: Some(version).filter(|v| !v.is_empty()) })
+    Ok(PollOutput { events, version: Some(version).filter(|v| !v.is_empty()), warnings: Vec::new() })
 }
 
 pub(crate) fn health_from(transfer: &Value, maindata: Option<&Value>) -> Vec<HealthCheck> {
@@ -207,4 +261,18 @@ pub(crate) async fn health(api: &Api<'_>) -> Result<Vec<HealthCheck>, AdapterErr
     // Full maindata includes every torrent; tolerate failures (e.g. huge libraries).
     let maindata = get_json(api, "/api/v2/sync/maindata", &[("rid", "0")], MAX_LIBRARY_BYTES).await.ok();
     Ok(health_from(&transfer, maindata.as_ref()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backoff_window() {
+        let t0 = Instant::now();
+        assert_eq!(backoff_left(t0, t0), Some(LOGIN_BACKOFF));
+        assert_eq!(backoff_left(t0, t0 + Duration::from_secs(60)), Some(LOGIN_BACKOFF - Duration::from_secs(60)));
+        assert_eq!(backoff_left(t0, t0 + LOGIN_BACKOFF), None);
+        assert_eq!(backoff_left(t0, t0 + LOGIN_BACKOFF + Duration::from_secs(1)), None);
+    }
 }

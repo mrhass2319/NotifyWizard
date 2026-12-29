@@ -720,6 +720,7 @@ fn sanitize_item(mut i: NewsletterItem) -> NewsletterItem {
     i.runtime_minutes = i.runtime_minutes.filter(|m| *m <= 10_000);
     i.network = clean_opt(i.network, 100);
     i.quality = clean_opt(i.quality, 64);
+    i.status = clean_opt(i.status, 40);
     i.poster_url = public_https(i.poster_url);
     i.link = public_https(i.link);
     i.year = i.year.filter(|y| (1800..=2200).contains(y));

@@ -107,5 +107,5 @@ pub(crate) async fn poll(api: &Api<'_>, state: &mut PollState) -> Result<PollOut
     }
     let events = diff_requests(&ctx, state, state.primed, items);
     state.primed = true;
-    Ok(PollOutput { events, version })
+    Ok(PollOutput { events, version, warnings: Vec::new() })
 }

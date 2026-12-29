@@ -24,7 +24,7 @@ enum AuthStyle {
     Bearer,
     /// Optional HTTP Basic from `username`/`password` (e.g. JDownloader behind a proxy).
     Basic,
-    /// Credentials are handled by the adapter itself (qBittorrent session cookie).
+    /// No credentials (ingest-only apps).
     None,
 }
 
@@ -34,7 +34,10 @@ fn auth_style(app: AppKind) -> AuthStyle {
         AppKind::Ombi => AuthStyle::Header("apikey"),
         AppKind::Audiobookshelf => AuthStyle::Bearer,
         AppKind::Jdownloader => AuthStyle::Basic,
-        AppKind::Qbittorrent | AppKind::Custom => AuthStyle::None,
+        // qBittorrent 5.2+ accepts WebUI API keys as a bearer token; without a
+        // key the adapter falls back to its own cookie login.
+        AppKind::Qbittorrent => AuthStyle::Bearer,
+        AppKind::Custom => AuthStyle::None,
         _ => AuthStyle::Header("x-api-key"),
     }
 }
@@ -150,10 +153,54 @@ pub(crate) async fn fetch(
     Ok(Fetched { status, headers: resp.headers().clone(), body })
 }
 
+/// Max characters of an upstream 403 reason kept in [`AdapterError::Forbidden`].
+pub const FORBIDDEN_REASON_MAX: usize = 160;
+
+/// Short, display-safe reason from a 403 body: JSON `message`/`error`/`detail`
+/// or plain text. Control characters are stripped, URLs and token-like words
+/// are redacted, and the result is capped at [`FORBIDDEN_REASON_MAX`] chars.
+pub(crate) fn forbidden_reason(f: &Fetched) -> Option<String> {
+    let raw = match serde_json::from_slice::<Value>(&f.body) {
+        Ok(v) => ["message", "error", "detail", "error.message", "error.detail"]
+            .iter()
+            .find_map(|k| crate::event::s(&v, k).filter(|m| !m.trim().is_empty()).map(str::to_owned))?,
+        Err(_) => {
+            let text = f.text();
+            let t = text.trim_start();
+            if t.starts_with('<') {
+                return None;
+            }
+            text
+        }
+    };
+    sanitize_reason(&raw)
+}
+
+fn sanitize_reason(raw: &str) -> Option<String> {
+    let cleaned: String = raw.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let words: Vec<&str> = cleaned
+        .split_whitespace()
+        .map(|w| {
+            let tokenish = w.chars().count() >= 24
+                && w.chars().any(|c| c.is_ascii_digit())
+                && w.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '=' | '+' | '/'));
+            let url_or_mail = w.contains("://") || (w.contains('@') && w.contains('.'));
+            if url_or_mail || tokenish {
+                "[redacted]"
+            } else {
+                w
+            }
+        })
+        .collect();
+    let joined = words.join(" ");
+    (!joined.is_empty()).then(|| crate::event::truncate(&joined, FORBIDDEN_REASON_MAX))
+}
+
 /// Map auth failures and non-2xx statuses to errors.
 pub(crate) fn check_status(f: Fetched) -> Result<Fetched, AdapterError> {
     match f.status {
-        401 | 403 => Err(AdapterError::Unauthorized),
+        401 => Err(AdapterError::Unauthorized),
+        403 => Err(AdapterError::Forbidden(forbidden_reason(&f))),
         200..=299 => Ok(f),
         other => Err(AdapterError::Status(other)),
     }
@@ -262,5 +309,39 @@ mod tests {
         }
         // Path tricks cannot escape the host.
         assert!(endpoint(&base, "//evil.example/x", &[]).is_ok_and(|u| u.host_str() == Some("sonarr.lan")));
+    }
+
+    fn fetched(status: u16, body: &str) -> Fetched {
+        Fetched { status, headers: Default::default(), body: body.as_bytes().to_vec() }
+    }
+
+    #[test]
+    fn forbidden_is_distinct_from_unauthorized() {
+        assert!(matches!(check_status(fetched(401, "")), Err(AdapterError::Unauthorized)));
+        let body = r#"{"statusCode":403,"message":"Missing permission: book_request_access","error":"Forbidden"}"#;
+        let e = check_status(fetched(403, body)).err();
+        assert!(matches!(&e, Some(AdapterError::Forbidden(Some(r))) if r == "Missing permission: book_request_access"));
+        assert_eq!(
+            e.map(|e| e.to_string()).as_deref(),
+            Some("access denied by upstream: Missing permission: book_request_access")
+        );
+        assert!(matches!(check_status(fetched(403, "")), Err(AdapterError::Forbidden(None))));
+        assert!(matches!(check_status(fetched(403, "<html>nope</html>")), Err(AdapterError::Forbidden(None))));
+        assert_eq!(
+            AdapterError::Unauthorized.to_string(),
+            "upstream authentication failed (check the API key / credentials)"
+        );
+    }
+
+    #[test]
+    fn forbidden_reason_is_sanitized() {
+        let r = |b: &str| forbidden_reason(&fetched(403, b));
+        assert_eq!(r(r#"{"detail":"no\u0007 access\n here"}"#).as_deref(), Some("no access here"));
+        assert_eq!(r("Forbidden\r\n\t").as_deref(), Some("Forbidden"));
+        let leak = "denied for http://10.0.0.5:8080/api?apikey=x key 0123456789abcdef0123456789abcdef";
+        assert_eq!(r(leak).as_deref(), Some("denied for [redacted] key [redacted]"));
+        let long = r(&"x".repeat(500)).unwrap_or_default();
+        assert_eq!(long.chars().count(), FORBIDDEN_REASON_MAX);
+        assert_eq!(r(r#"{"statusCode":403}"#), None);
     }
 }

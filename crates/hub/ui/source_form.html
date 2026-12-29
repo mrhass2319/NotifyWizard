@@ -4,7 +4,7 @@
 {% import "macros.html" as m %}
 <div class="page-head">
   <p><a href="/connections">← Connections</a></p>
-  <h1>{% if icon %}<img class="app-icon" src="{{ icon }}" alt="" width="24" height="24"> {% endif %}{{ ("Edit " ~ source.name) if source.id else "Add source" }}</h1>
+  <h1>{% if icon %}<img class="app-icon" src="{{ icon }}" alt="" width="24" height="24"> {% endif %}{{ ("Edit " ~ source.name) if source.id else "Add source" }}{% if beta %} {{ m.beta(beta_hint) }}{% endif %}</h1>
 </div>
 {% if error %}<div class="flash flash-error" role="alert">{{ error }}</div>{% endif %}
 
@@ -13,10 +13,10 @@
   <div class="field">
     <label for="app-pick">Application</label>
     <select id="app-pick" name="app">
-      <optgroup label="Core">{% for a in apps.core %}<option value="{{ a.slug }}"{% if a.slug == source.app %} selected{% endif %}>{{ a.name }}</option>{% endfor %}</optgroup>
-      <optgroup label="Phase 2">{% for a in apps.phase2 %}<option value="{{ a.slug }}"{% if a.slug == source.app %} selected{% endif %}>{{ a.name }}</option>{% endfor %}</optgroup>
+      <optgroup label="Core">{% for a in apps.core %}<option value="{{ a.slug }}"{% if a.beta %} title="{{ beta_hint }}"{% endif %}{% if a.slug == source.app %} selected{% endif %}>{{ a.name }}{% if a.beta %} (beta){% endif %}</option>{% endfor %}</optgroup>
+      <optgroup label="Phase 2">{% for a in apps.phase2 %}<option value="{{ a.slug }}"{% if a.beta %} title="{{ beta_hint }}"{% endif %}{% if a.slug == source.app %} selected{% endif %}>{{ a.name }}{% if a.beta %} (beta){% endif %}</option>{% endfor %}</optgroup>
     </select>
-    <p class="help">Pick the app first to see its capabilities and setup steps.</p>
+    <p class="help">Pick the app first: the form below only shows the options it supports.{% if beta %} {{ m.beta(beta_hint) }} {{ app_name }} is in beta — its API mapping has not yet been verified on all versions.{% endif %}</p>
   </div>
   <button type="submit" class="btn">Show setup for this app</button>
 </form>
@@ -27,11 +27,16 @@
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   <fieldset {% if not can_operate %}disabled{% endif %}>
   <legend class="sr-only">Source settings</legend>
+  {% if caps %}
+  <input type="hidden" name="app" value="{{ source.app }}">
+  <p class="field-static"><span class="label">Application</span> <span class="app-name">{{ m.app_icon(source.app) }}{{ app_name }}</span>{% if beta %} {{ m.beta(beta_hint) }}{% endif %}</p>
+  {% else %}
   <label for="app">Application</label>
   <select id="app" name="app" required>
     <optgroup label="Core">{% for a in apps.core %}<option value="{{ a.slug }}"{% if a.slug == source.app %} selected{% endif %}>{{ a.name }}</option>{% endfor %}</optgroup>
     <optgroup label="Phase 2">{% for a in apps.phase2 %}<option value="{{ a.slug }}"{% if a.slug == source.app %} selected{% endif %}>{{ a.name }}</option>{% endfor %}</optgroup>
   </select>
+  {% endif %}
 
   <label for="name">Name</label>
   <input id="name" name="name" required maxlength="80" value="{{ source.name }}" placeholder="e.g. Sonarr 4K">
@@ -48,15 +53,19 @@
 
   <div class="checks">
     <label><input type="checkbox" name="enabled" value="1"{% if source.enabled %} checked{% endif %}> Enabled</label>
-    <label><input type="checkbox" name="webhook_enabled" value="1"{% if source.webhook_enabled %} checked{% endif %}> Receive webhooks</label>
-    <label><input type="checkbox" name="poll_enabled" value="1"{% if source.poll_enabled %} checked{% endif %}> Poll the API (health, queue, history)</label>
-    <label><input type="checkbox" name="apprise_ingest_enabled" value="1"{% if source.apprise_ingest_enabled %} checked{% endif %}> Accept Apprise-compatible notifications</label>
+    {% if not caps or caps.webhook %}<label><input type="checkbox" name="webhook_enabled" value="1"{% if source.webhook_enabled %} checked{% endif %}> Receive webhooks</label>{% endif %}
+    {% if not caps or caps.poll %}<label><input type="checkbox" name="poll_enabled" value="1"{% if source.poll_enabled %} checked{% endif %}> Poll the API (health, queue, history)</label>{% endif %}
+    {% if not caps or caps.ingest %}<label><input type="checkbox" name="apprise_ingest_enabled" value="1"{% if source.apprise_ingest_enabled %} checked{% endif %}> Accept Apprise-compatible notifications</label>{% endif %}
     {% if not caps or caps.ntfy %}<label><input type="checkbox" name="ntfy_ingest_enabled" value="1"{% if source.ntfy_ingest_enabled %} checked{% endif %}> Accept ntfy publishes (uses the ingest key as access token)</label>{% endif %}
   </div>
 
+  {% if not caps or caps.poll %}
   <label for="poll_interval_secs">Poll interval (seconds)</label>
   <input id="poll_interval_secs" name="poll_interval_secs" type="number" min="{{ min_poll }}" max="86400" value="{{ source.poll_interval_secs }}">
   <p class="help">Minimum {{ min_poll }} seconds.</p>
+  {% else %}
+  <input type="hidden" name="poll_interval_secs" value="{{ source.poll_interval_secs }}">
+  {% endif %}
 
   <label class="check-warn"><input type="checkbox" name="tls_insecure" value="1"{% if source.tls_insecure %} checked{% endif %}> Skip TLS certificate verification</label>
   <p class="help warn-text">Only for self-signed certificates on a trusted LAN. Anyone able to intercept that traffic could read the API key.</p>
@@ -66,21 +75,30 @@
   Leave all secret fields blank to keep the current ones. If you change any secret, re-enter every secret you want to keep (or tick "drop the others").</p>
   {% if source.id %}
   <p class="small">Currently stored:
-    {{ m.badge("yes" if source.flags.api_key else "muted", "API key " ~ ("set" if source.flags.api_key else "not set")) }}
-    {{ m.badge("yes" if source.flags.webhook else "muted", "webhook credentials " ~ ("set" if source.flags.webhook else "not set")) }}
-    {{ m.badge("yes" if source.flags.ingest else "muted", "ingest key " ~ ("set" if source.flags.ingest else "not set")) }}
-    {% if caps and caps.login %}{{ m.badge("yes" if source.flags.login else "muted", "login " ~ ("set" if source.flags.login else "not set")) }}{% endif %}
+    {% if not caps or caps.api_key or source.flags.api_key %}{{ m.badge("yes" if source.flags.api_key else "muted", "API key " ~ ("set" if source.flags.api_key else "not set")) }}{% endif %}
+    {% if (not caps or caps.webhook or source.flags.webhook) and (source.app != "questarr" or source.flags.webhook) %}{{ m.badge("yes" if source.flags.webhook else "muted", "webhook credentials " ~ ("set" if source.flags.webhook else "not set")) }}{% endif %}
+    {% if not caps or caps.webhook or source.flags.hmac %}{{ m.badge("yes" if source.flags.hmac else "muted", "HMAC secret " ~ ("set" if source.flags.hmac else "not set")) }}{% endif %}
+    {% if not caps or caps.ingest or caps.ntfy or source.flags.ingest %}{{ m.badge("yes" if source.flags.ingest else "muted", "ingest key " ~ ("set" if source.flags.ingest else "not set")) }}{% endif %}
+    {% if not caps or caps.login or source.flags.login %}{{ m.badge("yes" if source.flags.login else "muted", "login " ~ ("set" if source.flags.login else "not set")) }}{% endif %}
   </p>
   {% endif %}
 
+  {% if not caps or caps.api_key %}
   <label for="api_key">API key</label>
   <input id="api_key" name="api_key" type="password" autocomplete="off" maxlength="512" placeholder="{{ '(unchanged)' if source.flags.api_key else '' }}">
+  {% if source.app == "qbittorrent" %}
+  <p class="help">API key (qBittorrent 5.2+) or WebUI login: fill in either one. The key is sent as a Bearer token.</p>
+  {% elif source.app == "questarr" %}
+  <p class="help">A Questarr integration key (qsr_…) with the "read" access level: Settings → Connections → API Keys.</p>
+  {% else %}
   <p class="help">Used read-only for polling. In *Arr apps: Settings → General → Security → API Key.</p>
+  {% endif %}
+  {% endif %}
 
   {% if not caps or caps.login %}
   <fieldset class="sub">
     <legend>Application login</legend>
-    <p class="help">For apps that authenticate with a username and password (qBittorrent WebUI, JDownloader). Never shown again after saving.</p>
+    <p class="help">{% if source.app == "qbittorrent" %}API key (qBittorrent 5.2+) or WebUI login: the WebUI username and password are only needed without an API key.{% else %}For apps that authenticate with a username and password (qBittorrent WebUI, JDownloader).{% endif %} Never shown again after saving.</p>
     <div class="grid-2 tight">
       <div><label for="login_username">Username</label><input id="login_username" name="login_username" autocomplete="off" maxlength="128"></div>
       <div><label for="login_password">Password</label><input id="login_password" name="login_password" type="password" autocomplete="off" maxlength="256"></div>
@@ -88,21 +106,37 @@
   </fieldset>
   {% endif %}
 
+  {% if not caps or caps.webhook %}
   <fieldset class="sub">
+  {% if source.app == "questarr" %}
+    <legend>Webhook signing secret</legend>
+    <label><input type="checkbox" name="generate_hmac" value="1"> Generate a new signing secret</label>
+    <label for="webhook_hmac_secret">Or enter the secret from Questarr</label>
+    <input id="webhook_hmac_secret" name="webhook_hmac_secret" type="password" autocomplete="off" minlength="24" maxlength="128" pattern="[A-Za-z0-9_\-]{24,128}">
+    <p class="help">Required for Questarr webhooks, which are authenticated only by their X-Questarr-Signature (no username/password). Paste the same secret into Questarr → Settings → Notifications → Outbound Webhooks → secret; a generated secret is shown once.</p>
+  {% else %}
     <legend>Webhook credentials</legend>
     <label><input type="checkbox" name="generate_webhook" value="1"> Generate a new username and password</label>
     <div class="grid-2 tight">
       <div><label for="webhook_username">Username</label><input id="webhook_username" name="webhook_username" autocomplete="off" maxlength="128"></div>
       <div><label for="webhook_password">Password</label><input id="webhook_password" name="webhook_password" type="password" autocomplete="off" maxlength="256"></div>
     </div>
+    <label><input type="checkbox" name="generate_hmac" value="1"> Generate a new HMAC signing secret</label>
+    <label for="webhook_hmac_secret">Or enter an HMAC secret</label>
+    <input id="webhook_hmac_secret" name="webhook_hmac_secret" type="password" autocomplete="off" minlength="24" maxlength="128" pattern="[A-Za-z0-9_\-]{24,128}">
+    <p class="help">Optional: when set, webhooks must also carry X-NotifyWizard-Signature: sha256=HMAC(body). 24–128 letters, digits, '-' or '_'; a generated secret is shown once.</p>
+  {% endif %}
   </fieldset>
+  {% endif %}
 
+  {% if not caps or caps.ingest or caps.ntfy %}
   <fieldset class="sub">
-    <legend>Apprise ingest key</legend>
+    <legend>Ingest key ({{ "Apprise / ntfy" if not caps or (caps.ingest and caps.ntfy) else ("ntfy" if caps.ntfy else "Apprise") }})</legend>
     <label><input type="checkbox" name="generate_ingest" value="1"> Generate a new ingest key</label>
     <label for="ingest_key">Or enter one</label>
     <input id="ingest_key" name="ingest_key" type="password" autocomplete="off" maxlength="128">
   </fieldset>
+  {% endif %}
 
   {% if source.id %}
   <label><input type="checkbox" name="drop_missing" value="1"> Drop secrets I don't re-enter</label>
@@ -119,6 +153,18 @@
     {% else %}<p class="muted">Choose an application to see setup steps.</p>{% endif %}
     {% if source.id %}<p class="small">Source id: <code>{{ source.id }}</code></p>{% endif %}
   </section>
+  {% if examples %}
+  <section class="card">
+    <h2>Copy-ready URLs</h2>
+    <p class="help">Uses this source's connector host and port 8090. Click a value to select it, then copy.{% if not source.flags.ingest %} Replace &lt;ingest key&gt; with your key.{% else %} &lt;ingest key&gt; is the key you saved (it cannot be shown again).{% endif %}</p>
+    <dl class="copy-list">
+      {% for e in examples %}
+      <dt>{{ e.label }}</dt>
+      <dd><code class="copy">{{ e.value }}</code>{% if e.note %}<span class="help">{{ e.note }}</span>{% endif %}</dd>
+      {% endfor %}
+    </dl>
+  </section>
+  {% endif %}
   {% if caps %}
   <section class="card">
     <h2>Capabilities</h2>
@@ -145,6 +191,18 @@
       {% endfor %}
     </ul>
     {% elif source.health %}<p class="muted small">No health issues reported.</p>{% endif %}
+    {% if source.diag %}
+    <h3>Ingest diagnostics</h3>
+    {% if source.diag.access_denied %}<p class="error-text small" role="alert">Access denied: the app refused the connector's credentials. Re-enter the API key or login.</p>{% endif %}
+    <dl class="diag">
+      <dt>Accepted</dt><dd>{{ source.diag.accepted }}</dd>
+      <dt>Rejected</dt><dd>{% if source.diag.rejected %}{{ m.badge("warn", source.diag.rejected) }}{% else %}0{% endif %}</dd>
+      {% if source.diag.last_rejected_at %}<dt>Last rejected</dt><dd>{{ source.diag.last_rejected_at|dt }}{% if source.diag.last_rejected_reason %} — {{ source.diag.last_rejected_reason }}{% endif %}</dd>{% endif %}
+      {% if source.diag.last_error %}<dt>Last error</dt><dd class="error-text">{{ source.diag.last_error }}</dd>{% endif %}
+    </dl>
+    <p class="help">Counters reset when the connector restarts.</p>
+    {% endif %}
+    {% if unknown_keys %}<p class="notice notice-warn small">{{ unknown_keys }}</p>{% endif %}
   </section>
   {% endif %}
   {% if source.id and can_operate %}

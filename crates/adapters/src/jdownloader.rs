@@ -5,10 +5,10 @@
 //!   and listens on port 3128 by default; the base URL points at it.
 //! * `GET /jd/version` (fallback `GET /jd/getCoreRevision`) returns a JSON
 //!   number or string; responses may be wrapped as `{"data": ...}`.
-//! * `POST /downloadsV2/queryPackages` is a read-only query. Its single
-//!   `PackageQuery` parameter is sent as a JSON array body (positional
-//!   parameters, as the My.JDownloader API does); the answer is a list of
-//!   `{uuid, name, finished, status, bytesTotal, bytesLoaded, childCount}`.
+//! * `POST /downloadsV2/queryPackages` is a read-only query. The local API
+//!   expects positional parameters wrapped as `{"params": [PackageQuery]}`
+//!   (a bare JSON array is answered with HTTP 500); the answer is
+//!   `{"data": [{uuid, name, finished, status, bytesTotal, bytesLoaded, childCount}]}`.
 //! * The local API has no authentication of its own; when a username and
 //!   password are configured they are sent as HTTP Basic credentials (for a
 //!   reverse proxy in front of JDownloader).
@@ -65,7 +65,7 @@ fn query_body() -> Vec<u8> {
         "startAt": 0,
         "maxResults": MAX_PACKAGES,
     });
-    serde_json::to_vec(&json!([query])).unwrap_or_default()
+    serde_json::to_vec(&json!({ "params": [query] })).unwrap_or_default()
 }
 
 pub(crate) fn package_items(list: &Value) -> Vec<DownloadItem> {
@@ -109,9 +109,23 @@ pub(crate) async fn poll(api: &Api<'_>, state: &mut PollState) -> Result<PollOut
     let list = packages(api).await?;
     let events = diff_downloads(&ctx, state, state.primed, package_items(&list), STALL_AFTER_SECS, Utc::now());
     state.primed = true;
-    Ok(PollOutput { events, version })
+    Ok(PollOutput { events, version, warnings: Vec::new() })
 }
 
 pub(crate) async fn health(api: &Api<'_>) -> Result<Vec<HealthCheck>, AdapterError> {
     version(api).await.map(|_| Vec::new())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn query_body_wraps_params() {
+        let v: Value = serde_json::from_slice(&query_body()).unwrap_or_default();
+        let q = v.get("params").and_then(Value::as_array).and_then(|a| a.first()).cloned().unwrap_or_default();
+        assert_eq!(v.get("params").and_then(Value::as_array).map(Vec::len), Some(1));
+        assert_eq!(q.get("saveTo"), Some(&json!(false)));
+        assert_eq!(q.get("maxResults"), Some(&json!(MAX_PACKAGES)));
+    }
 }

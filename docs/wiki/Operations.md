@@ -110,6 +110,29 @@ sudo systemctl restart notifywizard-hub notifywizard-connector
 
 **0.1.x → 0.2.0:** no data migration and no new configuration keys. Upgrade the hub **and every connector**, because newsletters, health checks, the new apps and the ntfy ingest all run on the connector. Existing rules get order `0` and keep their name-based order. Details: [LINUX_INSTALL.md → Upgrading to 0.2.0](https://github.com/mrhass2319/NotifyWizard/blob/main/docs/LINUX_INSTALL.md#upgrading-to-020).
 
+**0.2.0 → 0.2.1:** no data migration and no new configuration keys. The new source fields (webhook HMAC secret) and the ingest counters get defaults. Upgrade the hub and every connector: the new ingest routes, HMAC checks and diagnostics run on the connector, and an older connector does not check webhook signatures. Afterwards, run [`notifywizard doctor`](#doctor) on each host. Details: [LINUX_INSTALL.md → Upgrading to 0.2.1](https://github.com/mrhass2319/NotifyWizard/blob/main/docs/LINUX_INSTALL.md#upgrading-to-021).
+
+## Doctor
+
+*New in v0.2.1.* `notifywizard doctor` is a read-only configuration check. It prints a ✔/⚠/✖ checklist, never prints secrets, and does not contact your apps. It exits non-zero if any check fails (✖), so you can use it in scripts after an upgrade or config change.
+
+```bash
+# Hub: checks the NOTIFYWIZARD_* environment
+sudo NOTIFYWIZARD_MASTER_KEYS_FILE=/etc/notifywizard/hub.keys \
+  notifywizard doctor --env-file /etc/notifywizard/hub.env
+
+# Connector: checks connector.toml and the connection to the hub
+sudo NOTIFYWIZARD_MASTER_KEYS_FILE=/etc/notifywizard/connector.keys \
+  notifywizard doctor --connector /etc/notifywizard/connector.toml
+```
+
+| Role | Checks |
+|---|---|
+| Hub | Master key loads (primary key id); `NOTIFYWIZARD_*` configuration is valid; data directory exists and its permissions; public URL; bind address; TLS mode. With `files` TLS: certificate validity (warns within 14 days of expiry) and private-key permissions |
+| Connector | `connector.toml` parses; unknown keys (warning); file permissions (warning if it still holds an `enrollment_token` and is group/other-accessible); master key; `hub_url` rules; listen address (warning if loopback-only, as LAN apps can't reach it); CA pin; **hub reachable** (TCP + TLS handshake, 5 s timeout, shows the TLS version); listener certificate and key with `tls = "files"`; store directory (must be `0700`) |
+
+Example output ends with a summary such as `9 ok, 1 warning(s), 0 problem(s)`.
+
 ## Key rotation
 
 Rotate the hub key (the connector works the same way):

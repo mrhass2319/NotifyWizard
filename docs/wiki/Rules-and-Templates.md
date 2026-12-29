@@ -119,11 +119,11 @@ Since v0.2.0 built-in emails use a modern, responsive, dark-mode-aware layout. I
 - **Tabs** for Subject, Text, Markdown and HTML, with line and character counts. Errors show the line number.
 - **Start from** a preset (*Card*, *Minimal*, *Compact*, *Plain text*), or press **Customize** on a built-in template.
 - **Live preview** for any sample app and event, shown as subject/text/Markdown or as an email in a **Light** or **Dark** mail client.
-- **Variable palette** with a filter to find a variable quickly.
+- **Variable palette** grouped by namespace (`event`, `event.fields` for this sample and for the app's other fields, `newsletter`, `section`, `item`, `workspace`). Each group is a collapsible section, so browsing it doesn't reload the page *(v0.2.1)*.
 - **Version history** with line diffs and one-click restore.
 
 > [!NOTE]
-> The **Dark** preview is an approximation: it inverts the email's colours instead of running a real mail client's dark mode, so check important emails in your actual client. The UI has no JavaScript, so the variable filter is a small form that **reloads the page**.
+> Since v0.2.1 the **Dark** preview applies the email layout's own `@media (prefers-color-scheme: dark)` styles, which dark-mode clients such as Apple Mail use. The **Light** preview stays light even when your system is dark. A custom HTML template without dark styles still falls back to inverted colours. Some clients (Gmail, Outlook) apply their own dark-mode transformations, so check important emails in your actual client.
 
 ### Variables
 
@@ -176,6 +176,8 @@ Common fields by app (all optional; check with `is defined`):
 **Tests:** `defined`, `undefined`, `none`.
 
 `trim_blocks` and `lstrip_blocks` are enabled. Each template part is limited to 32 KiB of source and 256 KiB of output; rendering is bounded by a fuel budget and recursion limit.
+
+The engine is MiniJinja **3.1** (since v0.2.1). A test (`sandbox_environment_stays_minimal`) checks that the restrictions above survive engine upgrades. Built-ins such as `safe`, `tojson`, `replace`, `indent`, `range`, `namespace`, `dict`, `debug`, `lipsum` and the `mapping` test must stay unavailable, and auto-escaping, the recursion limit and the whitespace settings must still apply.
 
 ### Example
 

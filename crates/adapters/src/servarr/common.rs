@@ -452,6 +452,8 @@ fn health_event(
 pub(crate) struct PollOutput {
     pub events: Vec<NormalizedEvent>,
     pub version: Option<String>,
+    /// Non-fatal problems found while polling (e.g. an optional endpoint was forbidden).
+    pub warnings: Vec<shared_types::HealthCheck>,
 }
 
 pub(crate) async fn poll(p: &Profile, api: &Api<'_>, state: &mut PollState) -> Result<PollOutput, AdapterError> {
@@ -487,7 +489,7 @@ pub(crate) async fn poll(p: &Profile, api: &Api<'_>, state: &mut PollState) -> R
         remember(state, &e.dedup_key);
     }
     state.primed = true;
-    Ok(PollOutput { events, version })
+    Ok(PollOutput { events, version, warnings: Vec::new() })
 }
 
 /// Diff `[{source,type,message,wikiUrl}]` against the stored snapshot.

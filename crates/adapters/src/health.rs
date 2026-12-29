@@ -23,6 +23,45 @@ pub(crate) fn check(source: &str, level: HealthLevel, message: &str, wiki: Optio
     }
 }
 
+/// Warning for an optional endpoint the credentials may not read.
+/// `what` names the data in plural, e.g. "book requests".
+pub(crate) fn permission_warning(source: &str, reason: Option<&str>, what: &str) -> HealthCheck {
+    let perm = reason
+        .and_then(|r| {
+            let lower = r.to_ascii_lowercase();
+            let i = lower.find("missing permission")?;
+            r.get(i + "missing permission".len()..)
+        })
+        .map(|rest| rest.trim_start_matches([':', ' ']))
+        .and_then(|rest| {
+            rest.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ':'))).next()
+        })
+        .map(|p| p.trim_end_matches(['.', ':']))
+        .filter(|p| !p.is_empty() && p.len() <= 64);
+    let message = match perm {
+        Some(p) => format!("API key lacks {p} permission; {what} are not monitored"),
+        None => format!("API key is not allowed to read {what}; {what} are not monitored"),
+    };
+    check(source, HealthLevel::Warning, &message, None)
+}
+
+/// Treat `Forbidden` from an optional endpoint as a warning instead of a failure.
+pub(crate) fn optional<T>(
+    r: Result<T, AdapterError>,
+    warnings: &mut Vec<HealthCheck>,
+    source: &str,
+    what: &str,
+) -> Result<Option<T>, AdapterError> {
+    match r {
+        Ok(v) => Ok(Some(v)),
+        Err(AdapterError::Forbidden(reason)) => {
+            warnings.push(permission_warning(source, reason.as_deref(), what));
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
+}
+
 pub(crate) fn level_from(raw: &str) -> HealthLevel {
     match raw.trim().to_ascii_lowercase().as_str() {
         "ok" => HealthLevel::Ok,
@@ -96,8 +135,14 @@ pub(crate) async fn collect(api: &Api<'_>) -> Result<Vec<HealthCheck>, AdapterEr
         AppKind::Ombi => api.get("/api/v1/Status", &[]).await.map(|_| Vec::new()),
         AppKind::Unpackerr => api.get("/api/history", &[]).await.map(|_| Vec::new()),
         AppKind::Recyclarr => api.get("/api/v1/sync/jobs", &[]).await.map(|_| Vec::new()),
-        AppKind::BookOrbit => api.get("/api/v1/auth/me", &[]).await.map(|_| Vec::new()),
-        AppKind::Shelfmark => api.get("/api/status", &[]).await.map(|_| Vec::new()),
+        AppKind::BookOrbit => {
+            api.get("/api/v1/auth/me", &[]).await?;
+            crate::bookorbit::probe_requests(api).await
+        }
+        AppKind::Shelfmark => {
+            api.get("/api/status", &[]).await?;
+            crate::shelfmark::probe_requests(api).await
+        }
         // Custom (ingest only) and the Servarr family handled above.
         _ => Ok(Vec::new()),
     }
@@ -138,5 +183,17 @@ mod tests {
         let b = bazarr_checks(&json!({"data": [{"object": "Sonarr", "issue": "Cannot connect"}]}));
         assert_eq!(b.len(), 1);
         assert_eq!(b[0].source, "Sonarr");
+    }
+
+    #[test]
+    fn permission_warning_names_the_missing_permission() {
+        let w = permission_warning("book_requests", Some("Missing permission: book_request_access"), "book requests");
+        assert_eq!(w.level, HealthLevel::Warning);
+        assert_eq!(w.message, "API key lacks book_request_access permission; book requests are not monitored");
+        let w = permission_warning("book_requests", None, "book requests");
+        assert_eq!(w.message, "API key is not allowed to read book requests; book requests are not monitored");
+        let mut warnings = Vec::new();
+        let r: Result<Option<()>, _> = optional(Err(AdapterError::Unauthorized), &mut warnings, "x", "y");
+        assert!(matches!(r, Err(AdapterError::Unauthorized)) && warnings.is_empty());
     }
 }

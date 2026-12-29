@@ -91,6 +91,8 @@ pub struct LocalSecrets {
     /// Login for apps without API keys (qBittorrent, JDownloader).
     pub username: Option<String>,
     pub password: Option<SecretString>,
+    /// Optional HMAC-SHA256 key for signed webhooks.
+    pub webhook_hmac_secret: Option<SecretString>,
 }
 
 fn take(v: &mut Option<String>) -> Option<SecretString> {
@@ -112,6 +114,7 @@ pub fn unseal_secrets(secret: &SecretKey, sealed_b64: &str) -> anyhow::Result<Lo
         ingest_key: take(&mut s.ingest_key),
         username: s.username.take().map(|u| u.trim().to_owned()).filter(|u| !u.is_empty()),
         password: take(&mut s.password),
+        webhook_hmac_secret: take(&mut s.webhook_hmac_secret),
     })
 }
 
@@ -129,6 +132,7 @@ mod tests {
             ingest_key: None,
             username: Some("admin".into()),
             password: Some("hunter2".into()),
+            webhook_hmac_secret: Some("hmac-key".into()),
         };
         let json = serde_json::to_vec(&secrets).unwrap_or_default();
         let sealed = sk.public_key().seal(&mut OsRng, &json).unwrap_or_default();
@@ -138,6 +142,10 @@ mod tests {
         assert_eq!(opened.password.as_ref().map(|s| s.expose_secret().to_owned()).as_deref(), Some("hunter2"));
         assert_eq!(opened.webhook_username.as_ref().map(|s| s.expose_secret().to_owned()).as_deref(), Some("sonarr"));
         assert!(opened.ingest_key.is_none());
+        assert_eq!(
+            opened.webhook_hmac_secret.as_ref().map(|s| s.expose_secret().to_owned()).as_deref(),
+            Some("hmac-key")
+        );
 
         // Wrong key and tampered ciphertext are rejected.
         let other = SecretKey::generate(&mut OsRng);
