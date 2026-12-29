@@ -12,6 +12,7 @@ fn msg() -> Message {
         body: "Movie imported\nSecond line".into(),
         format: BodyFormat::Text,
         notify_type: NotifyType::Info,
+        ..Default::default()
     }
 }
 

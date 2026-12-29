@@ -18,6 +18,7 @@ fn msg() -> Message {
         body: "Movie **imported**".into(),
         format: BodyFormat::Markdown,
         notify_type: NotifyType::Failure,
+        ..Default::default()
     }
 }
 
