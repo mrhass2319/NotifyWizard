@@ -26,6 +26,10 @@ struct Inner {
     /// Test mode: plain http to loopback permitted.
     test_loopback: bool,
     pins: Arc<PinCache>,
+    /// Test-only: send every HTTP request to this loopback port instead,
+    /// recording the URL the service asked for.
+    #[cfg(test)]
+    redirect: Option<(u16, Mutex<Vec<Url>>)>,
 }
 
 impl std::fmt::Debug for Transport {
@@ -106,7 +110,31 @@ impl Transport {
             .dns_resolver(Arc::new(PolicyResolver { allow_private: policy.allow_private, pins: pins.clone() }))
             .build()
             .map_err(|e| invalid(&format!("cannot build HTTP client: {e}")))?;
-        Ok(Self { inner: Arc::new(Inner { client, policy, test_loopback, pins }) })
+        Ok(Self {
+            inner: Arc::new(Inner {
+                client,
+                policy,
+                test_loopback,
+                pins,
+                #[cfg(test)]
+                redirect: None,
+            }),
+        })
+    }
+
+    /// Test transport that sends every HTTP request to `127.0.0.1:port`
+    /// (keeping path and query) and records the originally requested URLs.
+    #[cfg(test)]
+    pub(crate) fn redirected(port: u16) -> Self {
+        let t = Self::for_tests();
+        let Ok(inner) = Arc::try_unwrap(t.inner) else { unreachable!("fresh transport is uniquely owned") };
+        Self { inner: Arc::new(Inner { redirect: Some((port, Mutex::default())), ..inner }) }
+    }
+
+    /// URLs requested through a [`Transport::redirected`] transport.
+    #[cfg(test)]
+    pub(crate) fn requested(&self) -> Vec<Url> {
+        self.inner.redirect.as_ref().and_then(|(_, seen)| seen.lock().ok().map(|v| v.clone())).unwrap_or_default()
     }
 
     pub(crate) fn policy(&self) -> &EgressPolicy {
@@ -197,6 +225,19 @@ impl Transport {
     pub(crate) async fn execute(&self, req: HttpRequest) -> Result<HttpResponse, Outcome> {
         let secrets = req.secrets;
         let url = req.url;
+        #[cfg(test)]
+        let url = match &self.inner.redirect {
+            Some((port, seen)) => {
+                if let Ok(mut seen) = seen.lock() {
+                    seen.push(url.clone());
+                }
+                let mut to = Url::parse(&format!("http://127.0.0.1:{port}/")).map_err(|_| rejected("bad redirect"))?;
+                to.set_path(url.path());
+                to.set_query(url.query());
+                to
+            }
+            None => url,
+        };
         let plaintext = match url.scheme() {
             "https" => false,
             "http" => true,

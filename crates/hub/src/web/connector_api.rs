@@ -233,10 +233,12 @@ async fn touch_connector(
     unknown_key_rejections: Option<u64>,
 ) {
     let now = util::now();
+    let mut prev_seen = None;
     let res = state
         .repo
         .ws_update::<Connector, _>(&auth.ws, &auth.connector.id, |c| {
             let mut c = c?;
+            prev_seen = c.last_seen;
             let fresh = c.last_seen.is_some_and(|t| now - t < chrono::Duration::seconds(30));
             if fresh
                 && version.as_ref().is_none_or(|v| *v == c.version)
@@ -254,8 +256,14 @@ async fn touch_connector(
             Some(c)
         })
         .await;
-    if let Err(e) = res {
-        tracing::warn!(error = %e, "failed to update connector last_seen");
+    match res {
+        Ok(Some(c)) if prev_seen.is_none_or(|t| (now - t).num_seconds() > crate::health::OFFLINE_SECS) => {
+            if let Err(e) = crate::health::connector_seen(&state.repo, &auth.ws, &c).await {
+                tracing::warn!(error = %format!("{e:#}"), "connector online transition failed");
+            }
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!(error = %e, "failed to update connector last_seen"),
     }
 }
 
@@ -270,6 +278,7 @@ fn sanitize_status(mut s: shared_types::SourceStatus) -> shared_types::SourceSta
         h.message = util::truncate(&h.message, 300);
         h.wiki_url = crate::newsletter::public_https(h.wiki_url.take()).map(|u| util::truncate(&u, 500));
     }
+    s.metadata = s.metadata.take().map(|m| m.for_hub()).filter(|m| !m.is_empty());
     s
 }
 

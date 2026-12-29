@@ -1,0 +1,8 @@
+{
+  "eventType": "ApplicationUpdate",
+  "instanceName": "Lidarr",
+  "applicationUrl": "",
+  "message": "Lidarr updated",
+  "previousVersion": "2.8.2.4493",
+  "newVersion": "2.9.6.4552"
+}

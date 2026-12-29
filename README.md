@@ -26,12 +26,13 @@ Turn Sonarr, Radarr, Lidarr, Prowlarr, Seerr and friends into rich, templated no
 |---|---|
 | 🔌 **18 apps out of the box** | Sonarr, Radarr, Lidarr, Prowlarr, Whisparr (v2 / Eros), Seerr/Overseerr/Jellyseerr, Ombi, Unpackerr, Audiobookshelf, Bazarr, Shelfmark, Recyclarr, BookOrbit, plus **new in v0.2.0**: qBittorrent (API key or login), Soulseek (slskd), JDownloader and Questarr. Integrations not yet verified on all versions are marked **Beta**. |
 | 📥 **Drop-in ingest** | Any other app can push with current Apprise (`apprise://host:8090/KEY`, `json://`, `ntfy://KEY@host:8090/topic?auth=token`) or any ntfy client pointed at `http://host:8090`. Webhooks can be **HMAC-signed**, and the source page shows copy-ready URLs plus accepted/rejected counts with the last rejection reason. |
-| 📰 **Newsletters** | Scheduled daily, weekly or monthly digests of what's new and coming soon, read straight from the Sonarr, Radarr, Lidarr, Audiobookshelf, BookOrbit, Shelfmark and Questarr (new and upcoming games) APIs. Choose per-app sections and categories and one of four templates. |
+| 📰 **Newsletters** | Scheduled daily, weekly or monthly digests of what's new and coming soon, read straight from the Sonarr, Radarr, Lidarr, Audiobookshelf, BookOrbit, Shelfmark and Questarr (new and upcoming games) APIs. Choose per-app sections, tick categories discovered from the apps, and pick one of four templates. |
 | 📣 **214 notification services** | `apprise-rs` is a native Rust port of every network-capable [Apprise](https://github.com/caronc/apprise) plugin: Discord, Telegram, Slack, Teams, Matrix, ntfy, Gotify, Pushover, email, SMS gateways, MQTT and more. A built-in **URL builder** creates the URL for any of them. |
-| ✉️ **Resend email** | Modern, responsive, dark-mode-aware HTML email with idempotency keys and signed delivery, bounce and complaint webhooks. Newsletters can go out as Resend audience broadcasts. |
+| ✉️ **Resend email** | Modern, responsive, dark-mode-aware HTML email with idempotency keys and signed delivery, bounce and complaint webhooks. **New in v0.3.0:** a Resend account page (domains, inboxes, segments, webhooks, 7-day stats), one-click webhook registration, sender/segment/topic pickers, **recipient lists**, and one private email per recipient for lists and segments. Newsletters can go out as Resend segment broadcasts, optionally limited to a topic. |
 | 🎨 **App-specific templates** | Built-in templates for every app and event, with original app icons and colours. The tabbed editor has a grouped variable palette, version history, and a live preview that renders the email's real light and dark-mode styles. |
-| 🖥️ **Modern, JavaScript-free web UI** | A redesigned dashboard with app health at a glance, a visual rule builder (keywords, quiet hours, throttling, "test rule"), deliveries with retry and replay, an audit log, members and SSO. Works on phones too. |
-| 🩺 **Health checks** | The connector reads each app's health API (Servarr health, Seerr/Bazarr status, qBittorrent disk space, slskd connection…) and shows badges in the UI. |
+| 🖥️ **Modern, JavaScript-free web UI** | A redesigned dashboard with app health at a glance, a visual rule builder (keywords, field filters, quiet hours, throttling, "test rule"), deliveries with retry and replay, an audit log, members and SSO. Works on phones too. |
+| 🩺 **Health checks and alerts** | The connector reads each app's health API (Servarr health, disk space, updates and overdue tasks; Seerr/Bazarr status; qBittorrent disk space; slskd connection…) and shows badges in the UI. **New in v0.3.0:** opt-in health notifications, sent once when a connector goes offline, a source is unreachable or its key stops working, an app warns, a destination keeps failing, or the Resend account has issues, and once when it recovers. |
+| 🧭 **Less typing** | **New in v0.3.0:** the connector discovers each app's version, instance name, tags, quality profiles, indexers, categories, genres and libraries. These fill the rule builder's field filters and the newsletter checkboxes, and Servarr tag/profile ids show as names. |
 | 🔐 **Encrypted object store database** | Every record is encrypted with AES-256-GCM under rotatable master keys. App API keys are sealed to the connector, so the hub never sees them. |
 | 🔒 **Built-in hardened HTTPS** | rustls with aws-lc-rs: TLS 1.3 only, post-quantum `X25519MLKEM768`, HTTP/2 and HSTS. Certificates come from an internal name-constrained CA, Let's Encrypt (ACME) or your own files. |
 | 📦 **One static executable** | `notifywizard` for Linux x86_64 and aarch64 (musl), with no runtime dependencies. Ships with a hardened systemd installer, signed build provenance and a read-only `notifywizard doctor` configuration check. |
@@ -81,7 +82,7 @@ The **connector** sits next to your apps and only ever makes outbound connection
 
 ```bash
 # 1. Download the release for your architecture and verify it
-VER=0.2.1; ARCH=$(uname -m)
+VER=0.3.0; ARCH=$(uname -m)
 curl -LO https://github.com/mrhass2319/NotifyWizard/releases/download/v$VER/notifywizard-$VER-linux-$ARCH.tar.gz
 curl -LO https://github.com/mrhass2319/NotifyWizard/releases/download/v$VER/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
@@ -173,10 +174,13 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and coding standards.
   - BookOrbit newsletters read `/api/v1/books`.
   - The shape of Shelfmark's `/api/status` is assumed.
   - Sonarr/Radarr/Lidarr newsletters use `history/since` filtered by an `eventType` name.
+  - The v0.3.0 metadata and health endpoints (e.g. Bazarr `/api/badges`, JDownloader `getSystemInfos`) are optional and fall back on 404.
   See the [per-app notes](docs/wiki/Connecting-Apps.md#api-assumptions).
+- Resend pickers, the account page, webhook registration and segment destinations need a **full-access** Resend API key. A sending-only key works with manually entered senders and recipients. List and segment deliveries are capped at 1000 recipients.
+- Discovered values (rule field filters, newsletter checkboxes, the source **Discovered** panel) appear only after the connector's first poll, and are refreshed about every 30 minutes.
 - BookOrbit request events need an API key with the `book_request_access` permission. Without it, only a health warning is shown.
 - Some mail clients (Gmail, Outlook) apply their own dark-mode changes, so they can differ from the editor's dark preview.
-- `apprise-rs` does not port the desktop, OS, printer or USB plugins, and it doesn't support attachments. Tier-2 services are contract-tested against mocks.
+- `apprise-rs` does not port the desktop, OS, printer or USB plugins, and it doesn't support attachments. Every service has a contract test against a mock server, but tier-2 services aren't tested against live accounts.
 - ACME (Let's Encrypt) issuance is implemented but has not been exercised against a live CA in CI.
 - Storage is the local filesystem only, so run one hub instance per data directory.
 

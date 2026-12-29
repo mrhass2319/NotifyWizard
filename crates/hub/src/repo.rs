@@ -70,6 +70,9 @@ impl WsEntity for Rule {
 impl WsEntity for CustomTemplate {
     const COLL: &'static str = "templates";
 }
+impl WsEntity for RecipientList {
+    const COLL: &'static str = "recipient_lists";
+}
 
 pub fn ws_coll(ws: &WorkspaceId, name: &str) -> String {
     format!("ws/{}/{}", ws.as_str(), name)

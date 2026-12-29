@@ -157,7 +157,12 @@ impl NewsletterTemplate {
 pub struct ResendAudience {
     /// A Resend destination (provides the sender address).
     pub destination_id: String,
-    pub audience_id: String,
+    /// Resend segment (formerly "audience"; stored as `audience_id` by older versions).
+    #[serde(alias = "audience_id")]
+    pub segment_id: String,
+    /// Optional topic: only contacts subscribed to it receive the broadcast.
+    #[serde(default)]
+    pub topic_id: Option<String>,
 }
 
 fn yes() -> bool {
@@ -647,15 +652,15 @@ pub async fn validate(repo: &Repo, ws: &WorkspaceId, n: &Newsletter) -> Result<(
         if !ok {
             return Err("The Resend audience needs a Resend (email) destination for the sender address.".into());
         }
-        let id_ok = !a.audience_id.is_empty()
-            && a.audience_id.len() <= 100
-            && a.audience_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-        if !id_ok {
-            return Err("Resend audience id looks invalid (letters, digits, '-', '_').".into());
+        if !resend_client::valid_resource_id(&a.segment_id) {
+            return Err("Resend segment id looks invalid (letters, digits and '-').".into());
+        }
+        if a.topic_id.as_deref().is_some_and(|t| !resend_client::valid_resource_id(t)) {
+            return Err("Resend topic id looks invalid (letters, digits and '-').".into());
         }
     }
     if n.enabled && n.destination_ids.is_empty() && n.resend_audience.is_none() {
-        return Err("Choose at least one destination or a Resend audience.".into());
+        return Err("Choose at least one destination or a Resend segment.".into());
     }
     match &n.template {
         NewsletterTemplate::Builtin(k) => {
@@ -1191,7 +1196,8 @@ async fn send_broadcast(
     let client = resend_client::ResendClient::new(SecretString::from(key), ctx.resend_base_url.as_deref())
         .map_err(|e| e.message)?;
     let b = resend_client::CreateBroadcast {
-        audience_id: a.audience_id.clone(),
+        segment_id: a.segment_id.clone(),
+        topic_id: a.topic_id.clone(),
         from: from.clone(),
         subject: r.subject.clone(),
         reply_to: reply_to.clone(),

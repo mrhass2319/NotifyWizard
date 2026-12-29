@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Recipient lists{% endblock %}
+{% block content %}
+{% import "macros.html" as m %}
+<div class="page-header">
+  <div>
+    {{ m.back("/destinations", "Destinations") }}
+    <h1>Recipient lists</h1>
+    <p class="subtitle">Named email lists for Resend destinations. Each recipient gets a private copy (up to {{ max }} per list).</p>
+  </div>
+  {% if can_operate %}<div class="actions"><a class="btn btn-primary" href="/recipient-lists/new">{{ m.icon("plus") }}New list</a></div>{% endif %}
+</div>
+{% if lists %}
+<div class="table-wrap card">
+<table>
+  <thead><tr><th scope="col">Name</th><th scope="col">Addresses</th><th scope="col">Used by</th><th scope="col">Updated</th></tr></thead>
+  <tbody>
+  {% for l in lists %}
+  <tr>
+    <td><a class="strong" href="/recipient-lists/{{ l.id }}">{{ l.name }}</a></td>
+    <td>{{ l.count }}</td>
+    <td class="small">{% for d in l.used_by %}<span class="chip">{{ d }}</span>{% else %}<span class="muted">—</span>{% endfor %}</td>
+    <td class="small">{{ l.updated_at }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+{{ m.empty("No recipient lists yet", "Create a list, then pick it in an email (Resend) destination.", "/recipient-lists/new" if can_operate else none, "New list", "destinations") }}
+{% endif %}
+{% endblock %}

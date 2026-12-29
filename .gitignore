@@ -3,3 +3,4 @@ target-*/
 /data/
 *.env
 dist/
+__pycache__/

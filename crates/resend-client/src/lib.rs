@@ -1,4 +1,6 @@
-//! Minimal, security-focused Resend client: send email + verify webhooks.
+//! Security-focused Resend client: send (single and batch), broadcasts,
+//! account listings (domains, inboxes, segments, topics, contacts, emails,
+//! webhooks, suppressions) and webhook verification.
 
 use std::time::Duration;
 
@@ -20,6 +22,9 @@ pub struct SendEmail {
     pub text: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reply_to: Option<String>,
+    /// Topic for unsubscribe preferences (contacts opted out of it are skipped by Resend).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,7 +35,12 @@ pub struct Audience {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct CreateBroadcast {
-    pub audience_id: String,
+    /// Segment (formerly "audience") to send to.
+    #[serde(alias = "audience_id")]
+    pub segment_id: String,
+    /// Optional topic: only contacts subscribed to it receive the broadcast.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic_id: Option<String>,
     pub from: String,
     pub subject: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -65,6 +75,18 @@ pub struct ResendError {
     pub status: Option<u16>,
     pub message: String,
     pub retry_after_secs: Option<u64>,
+}
+
+impl ResendError {
+    /// 401/403 from Resend (invalid, missing or restricted key).
+    pub fn is_auth_error(&self) -> bool {
+        matches!(self.status, Some(401 | 403))
+    }
+
+    /// The key is a sending-only key (`restricted_api_key`): non-send endpoints are unavailable.
+    pub fn is_restricted_key(&self) -> bool {
+        self.is_auth_error() && self.message.contains("restricted_api_key")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -173,8 +195,14 @@ impl ResendClient {
         Ok(result)
     }
 
-    /// List audiences (contact lists) available to the API key (`GET /audiences`).
+    /// List segments as audiences (`GET /segments`), falling back to the
+    /// deprecated `GET /audiences` when `/segments` is not available (404).
     pub async fn list_audiences(&self) -> Result<Vec<Audience>, ResendError> {
+        match self.list_segments().await {
+            Ok(list) => return Ok(list.into_iter().map(|s| Audience { id: s.id, name: s.name }).collect()),
+            Err(e) if e.status == Some(404) => {}
+            Err(e) => return Err(e),
+        }
         #[derive(Deserialize)]
         struct List {
             data: Vec<Audience>,
@@ -236,8 +264,9 @@ impl ResendClient {
     }
 }
 
-/// Audience / broadcast ids: `[A-Za-z0-9-]{1,64}`.
-fn valid_resource_id(id: &str) -> bool {
+/// Resend resource ids (segments, topics, broadcasts, domains, webhooks…):
+/// `[A-Za-z0-9-]{1,64}`. Checked before any id is used in a URL path or query.
+pub fn valid_resource_id(id: &str) -> bool {
     (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
@@ -370,6 +399,9 @@ fn validate_email(email: &SendEmail) -> Result<(), ResendError> {
             return Err(invalid("invalid reply_to address"));
         }
     }
+    if email.topic_id.as_deref().is_some_and(|t| !valid_resource_id(t)) {
+        return Err(invalid("invalid topic id"));
+    }
     validate_subject(&email.subject)?;
     validate_bodies(email.html.as_deref(), email.text.as_deref())
 }
@@ -394,8 +426,11 @@ fn validate_bodies(html: Option<&str>, text: Option<&str>) -> Result<(), ResendE
 }
 
 fn validate_broadcast(b: &CreateBroadcast) -> Result<(), ResendError> {
-    if !valid_resource_id(&b.audience_id) {
-        return Err(invalid("invalid audience id"));
+    if !valid_resource_id(&b.segment_id) {
+        return Err(invalid("invalid segment id"));
+    }
+    if b.topic_id.as_deref().is_some_and(|t| !valid_resource_id(t)) {
+        return Err(invalid("invalid topic id"));
     }
     if !valid_address(&b.from) {
         return Err(invalid("invalid from address"));
@@ -520,5 +555,10 @@ pub fn verify_webhook(
     })
 }
 
+mod account;
+pub use account::*;
+
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_account;

@@ -226,7 +226,21 @@ fn kind_fields(app: AppKind, kind: EventKind) -> Fields {
     match kind {
         Test => vec![("message", json!("This is a test notification from NotifyWizard."))],
         HealthIssue | HealthRestored if !is_servarr(app) => {
-            vec![("message", json!(health_message(app))), ("health_type", json!("ConnectionCheck"))]
+            let restored = kind == HealthRestored;
+            let mut v = vec![
+                ("message", json!(health_message(app))),
+                ("health_type", json!("ConnectionCheck")),
+                ("source_name", json!(format!("{} (home)", app.display_name()))),
+                ("status", json!(if restored { "reachable" } else { "unreachable" })),
+                ("health_category", json!("source_unreachable")),
+                ("since", json!("2025-01-01T08:00:00+00:00")),
+            ];
+            if restored {
+                v.push(("downtime_minutes", json!(12)));
+            } else {
+                v.push(("reason", json!("connection refused")));
+            }
+            v
         }
         HealthIssue | HealthRestored => vec![
             ("message", json!("Indexers unavailable due to failures for more than 6 hours: NZBgeek")),

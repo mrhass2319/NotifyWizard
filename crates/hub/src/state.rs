@@ -69,7 +69,12 @@ impl AppState {
             flash_key,
             passwords,
             dummy_hash,
-            delivery: DeliveryCtx { repo: repo.clone(), quota: Arc::new(SendQuota::default()), resend_base_url },
+            delivery: DeliveryCtx {
+                repo: repo.clone(),
+                quota: Arc::new(SendQuota::default()),
+                resend_base_url,
+                resend_cache: Arc::default(),
+            },
             setup_token: Mutex::new(setup_token),
             tls_ca_pem: std::sync::OnceLock::new(),
             repo,

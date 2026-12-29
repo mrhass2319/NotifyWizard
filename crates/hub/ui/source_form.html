@@ -39,7 +39,10 @@
   {% endif %}
 
   <label for="name">Name</label>
-  <input id="name" name="name" required maxlength="80" value="{{ source.name }}" placeholder="e.g. Sonarr 4K">
+  <input id="name" name="name" maxlength="80" value="{{ source.name }}" placeholder="{{ app_name ~ ' (leave blank to use the app name)' if app_name else 'e.g. Sonarr 4K' }}">
+  {% if source.detected and source.detected.suggested_name and source.detected.suggested_name != source.name %}
+  <label class="small"><input type="checkbox" name="use_detected_name" value="1"> Use the name reported by the app: “{{ source.detected.suggested_name }}”</label>
+  {% endif %}
 
   <label for="connector_id">Connector</label>
   <select id="connector_id" name="connector_id" required>
@@ -184,6 +187,17 @@
     <p>{{ m.badge(source.health.level, source.health.label) if source.health else m.badge("unknown", "no report yet") }}
       {% if source.version %}<span class="small muted">version {{ source.version }}</span>{% endif %}
       {% if source.status_at %}<span class="small muted">· last seen {{ source.status_at|dt }}</span>{% endif %}</p>
+    {% if source.detected %}
+    <h3>Discovered</h3>
+    {% if source.detected.mismatch %}<p class="error-text small" role="alert">This URL answers as <strong>{{ source.detected.app_name }}</strong>, not {{ app_name }}. {% if source.detected.suggested_app %}<a href="/connections/sources/new?app={{ source.detected.suggested_app }}&amp;connector={{ source.connector_id }}">Add it as a {{ source.detected.suggested_app_name }} source</a> instead.{% endif %}</p>{% endif %}
+    <dl class="diag">
+      {% if source.detected.app_name %}<dt>App</dt><dd>{{ source.detected.app_name }}{% if source.detected.version %} {{ source.detected.version }}{% endif %}</dd>{% endif %}
+      {% if source.detected.instance_name %}<dt>Instance</dt><dd>{{ source.detected.instance_name }}</dd>{% endif %}
+      {% for l in source.detected.lists %}<dt>{{ l.label }}</dt><dd>{{ l.count }}</dd>{% endfor %}
+      {% if source.detected.refreshed_at %}<dt>Refreshed</dt><dd>{{ source.detected.refreshed_at|dt }}</dd>{% endif %}
+    </dl>
+    <p class="help">Read by the connector from the app's API (about every 30 minutes) and offered as choices in rules and newsletters.</p>
+    {% endif %}
     {% if source.health and source.health.checks %}
     <ul class="plain health-list">
       {% for c in source.health.checks %}

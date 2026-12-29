@@ -60,6 +60,7 @@ pub async fn run() -> anyhow::Result<()> {
     tokio::spawn(crate::delivery::run_worker(state.delivery.clone()));
     tokio::spawn(janitor(state.clone()));
     tokio::spawn(crate::newsletter::run_scheduler(state.delivery.clone()));
+    tokio::spawn(crate::health::run_checker(state.delivery.clone(), state.origin()));
 
     let origin = state.origin();
     let app = crate::web::router(state);

@@ -20,6 +20,7 @@ fn email() -> SendEmail {
         html: Some("<p>hi</p>".into()),
         text: Some("hi".into()),
         reply_to: None,
+        topic_id: None,
     }
 }
 
@@ -181,13 +182,14 @@ async fn invalid_email_not_sent() {
 
 fn broadcast() -> CreateBroadcast {
     CreateBroadcast {
-        audience_id: "78261eea-8f8b-4381-83c6-79fa7120f1cf".into(),
+        segment_id: "78261eea-8f8b-4381-83c6-79fa7120f1cf".into(),
         from: "NotifyWizard <news@example.com>".into(),
         subject: "Weekly newsletter".into(),
         html: Some("<p>hi</p>".into()),
         text: None,
         reply_to: None,
         name: Some("Week 10".into()),
+        topic_id: None,
     }
 }
 
@@ -237,7 +239,7 @@ async fn create_and_send_broadcast() {
         .and(path("/broadcasts"))
         .and(header("authorization", format!("Bearer {KEY}").as_str()))
         .and(body_json(serde_json::json!({
-            "audience_id": "78261eea-8f8b-4381-83c6-79fa7120f1cf",
+            "segment_id": "78261eea-8f8b-4381-83c6-79fa7120f1cf",
             "from": "NotifyWizard <news@example.com>",
             "subject": "Weekly newsletter",
             "html": "<p>hi</p>",
@@ -295,9 +297,9 @@ async fn invalid_broadcast_not_sent() {
     let c = client(&server);
     type Mutation = Box<dyn Fn(&mut CreateBroadcast)>;
     let cases: Vec<Mutation> = vec![
-        Box::new(|b| b.audience_id = "../audiences".into()),
-        Box::new(|b| b.audience_id = String::new()),
-        Box::new(|b| b.audience_id = "a".repeat(65)),
+        Box::new(|b| b.segment_id = "../audiences".into()),
+        Box::new(|b| b.segment_id = String::new()),
+        Box::new(|b| b.segment_id = "a".repeat(65)),
         Box::new(|b| b.from = "nope".into()),
         Box::new(|b| b.reply_to = Some("x\r\n<y@example.com>".into())),
         Box::new(|b| b.subject = " ".into()),

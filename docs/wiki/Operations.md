@@ -50,6 +50,7 @@ Secrets and webhook/notification payloads are never logged.
 | UI **Connections** | Connector *online*; per-source last webhook / last poll / last error |
 | UI **Deliveries** | Filter by status; watch for `dead` and `unknown` |
 | UI **Audit** | Admin actions, logins, secret changes |
+| [Health notifications](Health-Notifications) *(v0.3.0)* | Opt-in messages when a connector goes offline, a source or destination keeps failing, an app reports problems, or the Resend account needs attention |
 
 ```bash
 curl -fsS --cacert /var/lib/notifywizard/hub/internal-ca.pem https://192.168.1.20:8443/healthz
@@ -109,6 +110,8 @@ sudo systemctl restart notifywizard-hub notifywizard-connector
 > Re-running `install.sh` also refreshes the systemd units. Local changes belong in drop-ins (`systemctl edit`), which survive upgrades. Take a backup before upgrading.
 
 **0.1.x → 0.2.0:** no data migration and no new configuration keys. Upgrade the hub **and every connector**, because newsletters, health checks, the new apps and the ntfy ingest all run on the connector. Existing rules get order `0` and keep their name-based order. Details: [LINUX_INSTALL.md → Upgrading to 0.2.0](https://github.com/mrhass2319/NotifyWizard/blob/main/docs/LINUX_INSTALL.md#upgrading-to-020).
+
+**0.2.1 → 0.3.0:** no data migration and no new environment variables or configuration keys. New settings (health notifications), records (recipient lists) and fields (destination recipients mode, newsletter segment/topic) get defaults. Newsletters saved with `audience_id` are read as the segment. Upgrade the hub **and every connector**: discovery, source/app health transitions and the new app API checks run on the connector. Older connectors keep working with a 0.3.0 hub, without them. Health notifications stay off until you enable them in Settings.
 
 **0.2.0 → 0.2.1:** no data migration and no new configuration keys. The new source fields (webhook HMAC secret) and the ingest counters get defaults. Upgrade the hub and every connector: the new ingest routes, HMAC checks and diagnostics run on the connector, and an older connector does not check webhook signatures. Afterwards, run [`notifywizard doctor`](#doctor) on each host. Details: [LINUX_INSTALL.md → Upgrading to 0.2.1](https://github.com/mrhass2319/NotifyWizard/blob/main/docs/LINUX_INSTALL.md#upgrading-to-021).
 

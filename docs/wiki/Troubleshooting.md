@@ -154,12 +154,22 @@ Requests that can't be tied to a source (an **unknown ingest key**, unknown sour
 | Delivery `unknown` | Ambiguous result; not retried to avoid duplicates. Check the target and **Replay** manually |
 | Delivery `dead` | 8 attempts failed; fix the cause, then **Replay** |
 | Deliveries delayed | Hourly send quota reached (default 500); raise it in **Settings** |
-| Resend statuses never update | Webhook endpoint `<public url>/webhooks/resend/<workspace_id>` must be reachable from the internet and use the correct signing secret |
+| Resend statuses never update | Webhook endpoint `<public url>/webhooks/resend/<workspace_id>` must be reachable from the internet and use the correct signing secret. Since v0.3.0, **Register webhook** on `/resend` sets both up; the page's health list says what is missing |
+| Resend pickers are empty, with "This Resend API key is sending-only…" | The key only has sending access. Enter the sender, segment and topic by hand, or save a **full-access** key in Settings. See [Resend → API key permissions](Resend#api-key-permissions) |
+| **Register webhook** fails: "Resend only delivers webhooks to https URLs" | Set `NOTIFYWIZARD_PUBLIC_URL` to an `https` address reachable from the internet, or add the webhook in Resend manually and paste its secret into Settings |
+| **Register webhook** fails: "needs a full-access Resend API key" | Use a full-access key, or add the webhook in the Resend dashboard and paste its signing secret into Settings |
+| Segment destination rejected: "segment delivery needs a Resend API key with full access" | Segment contacts can only be listed with a full-access key. Use a recipient list, or change the key |
+| Rejected: "more than 1000 recipients; use a newsletter broadcast for large segments" | Lists and segments are capped at 1000 recipients per delivery. Use a [newsletter](Newsletters) broadcast, or split the segment |
+| Rejected: "no (subscribed) recipients to send to" | The segment has no subscribed, unsuppressed contacts (or the list is empty) |
+| Rejected: "the recipient list was deleted" | Pick another list in the destination |
+| Health notifications never arrive | Turn them on in **Settings → Health notifications** and choose categories and destinations. Your own catch-all rules don't receive them; select the health event kinds (see [Health Notifications](Health-Notifications#using-your-own-rules)). Source and app transitions need v0.3.0 connectors |
+| Rule field filters / newsletter checkboxes have no values, or the source page has no **Discovered** panel | Discovery appears after the connector's first poll and refreshes about every 30 minutes. Polling must be on, and the connector must run v0.3.0 |
+| Source page warns "This URL answers as …" | The base URL points at a different app than the source kind; fix the URL or create a source of the reported kind |
 | No notifications at all | No rule matches: check filters, minimum severity, and that the destination is enabled. Use **Test rule** on the rule page to see which condition fails (quiet hours, keywords, throttle…) |
 | Newsletter run *skipped* | Nothing new in the period and **Skip sending when nothing new** is on |
 | Newsletter is missing a source | The connector didn't report within 15 minutes (offline, or the app was unreachable); see the run notes on the run page |
 | Newsletter has no posters | Only public `https` artwork is kept; LAN/`/MediaCover` URLs are dropped on purpose. The destination also needs **Allow remote images** |
-| Newsletter run *failed* with `Resend broadcast failed` | The audience destination must be a Resend destination with a valid API key, and the audience id must exist |
+| Newsletter run *failed* with `Resend broadcast failed` | The sending destination must be a Resend destination with a valid API key, and the segment (and topic, if set) must exist |
 
 ## Still stuck?
 

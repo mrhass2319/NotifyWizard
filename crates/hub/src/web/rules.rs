@@ -10,7 +10,7 @@ use shared_types::{AppKind, EventKind, Severity};
 
 use crate::auth::{AuthCtx, AuthForm};
 use crate::models::*;
-use crate::routing::{self, QuietHours, RuleExt, Throttle};
+use crate::routing::{self, FieldFilter, QuietHours, RuleExt, Throttle};
 use crate::state::AppState;
 use crate::ui::{self, redirect_flash};
 use crate::util;
@@ -160,6 +160,78 @@ struct RuleView {
     throttle_max: String,
     throttle_window_min: String,
     order: String,
+    field_filters: Vec<FieldFilter>,
+}
+
+/// Distinct metadata values for `field` across `sources` (connector-reported, bounded).
+pub fn metadata_values(sources: &[&Source], field: &str) -> Vec<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out: Vec<String> = Vec::new();
+    for s in sources {
+        let Some(m) = s.status.as_ref().and_then(|st| st.metadata.as_ref()) else { continue };
+        for v in m.values_for(field) {
+            if seen.insert(v.to_lowercase()) {
+                out.push(v.clone());
+            }
+        }
+    }
+    out.sort_by_key(|v| v.to_lowercase());
+    out.truncate(shared_types::SourceMetadata::MAX_VALUES);
+    out
+}
+
+/// Field filter widgets: a multi-select of known values (from cached source
+/// metadata) plus a free-text box for anything else.
+fn filter_widgets(view: &RuleView, sources: &[Source]) -> Vec<Value> {
+    let all: Vec<&Source> = sources.iter().collect();
+    routing::filter_fields()
+        .map(|(field, label)| {
+            let options: Vec<(String, String)> = if field == "health_category" {
+                shared_types::health_category::ALL.iter().map(|(v, l)| ((*v).to_owned(), (*l).to_owned())).collect()
+            } else {
+                metadata_values(&all, field).into_iter().map(|v| (v.clone(), v)).collect()
+            };
+            let selected: Vec<String> =
+                view.field_filters.iter().filter(|f| f.field == field).flat_map(|f| f.values.clone()).collect();
+            let (known, other): (Vec<String>, Vec<String>) =
+                selected.into_iter().partition(|v| options.iter().any(|(o, _)| o.eq_ignore_ascii_case(v)));
+            let opts: Vec<Value> = options
+                .iter()
+                .map(|(v, l)| {
+                    let sel = known.iter().any(|k| k.eq_ignore_ascii_case(v));
+                    context! { value => v, label => l, selected => sel }
+                })
+                .collect();
+            context! {
+                field => field, label => label, size => opts.len().clamp(2, 6),
+                options => opts, other => other.join(", "), active => !known.is_empty() || !other.is_empty(),
+            }
+        })
+        .collect()
+}
+
+fn parse_field_filters(form: &crate::auth::FormData) -> Result<Vec<FieldFilter>, &'static str> {
+    let mut out = Vec::new();
+    for (field, _) in routing::filter_fields() {
+        let mut values: Vec<String> = Vec::new();
+        let other = util::truncate(&form.text_or(&format!("ff_{field}_other")), 2500);
+        for v in form.all(&format!("ff_{field}")).into_iter().chain(other.split(',').map(str::to_owned)) {
+            let v = util::truncate(v.trim(), 100);
+            if !v.is_empty() && !values.iter().any(|x| x.eq_ignore_ascii_case(&v)) {
+                values.push(v);
+            }
+        }
+        if values.len() > routing::MAX_FILTER_VALUES {
+            return Err("Field filters: at most 50 values per field.");
+        }
+        if !values.is_empty() {
+            out.push(FieldFilter { field: field.to_owned(), values });
+        }
+    }
+    if out.len() > routing::MAX_FIELD_FILTERS {
+        return Err("Too many field filters.");
+    }
+    Ok(out)
 }
 
 fn hhmm(min: u16) -> String {
@@ -200,6 +272,7 @@ impl From<&Rule> for RuleView {
             throttle_max: x.throttle.map(|t| t.max.to_string()).unwrap_or_default(),
             throttle_window_min: x.throttle.map(|t| (t.window_secs / 60).to_string()).unwrap_or_default(),
             order: x.order.to_string(),
+            field_filters: x.field_filters.clone(),
         }
     }
 }
@@ -260,6 +333,8 @@ async fn form_page(
     let dests: Vec<Destination> = state.repo.ws_list(&ctx.ws).await?;
     let sources: Vec<Source> = state.repo.ws_list(&ctx.ws).await?;
     let templates: Vec<CustomTemplate> = state.repo.ws_list(&ctx.ws).await?;
+    let widgets = filter_widgets(&view, &sources);
+    let filters_open = !view.field_filters.is_empty();
     let mut res = ui::page(
         state,
         ctx,
@@ -276,6 +351,7 @@ async fn form_page(
             origins => routing::ORIGINS.iter().map(|o| context! { slug => routing::origin_slug(*o), name => routing::origin_label(*o) }).collect::<Vec<_>>(),
             severities => SEVERITIES.iter().map(|s| s.slug()).collect::<Vec<_>>(),
             templates => templates.iter().map(|t| context! { id => &t.id, name => &t.name }).collect::<Vec<_>>(),
+            field_filters => widgets, filters_open => filters_open,
         },
     )
     .await?;
@@ -361,6 +437,7 @@ fn parse_ext(view: &RuleView) -> Result<RuleExt, &'static str> {
         quiet_hours,
         throttle,
         order,
+        field_filters: view.field_filters.clone(),
     })
 }
 
@@ -388,7 +465,13 @@ async fn save(state: &AppState, f: &AuthForm, existing: Option<Rule>) -> AppResu
         throttle_max: util::truncate(&form.text_or("throttle_max"), 8),
         throttle_window_min: util::truncate(&form.text_or("throttle_window_min"), 8),
         order: util::truncate(&form.text_or("order"), 8),
+        field_filters: Vec::new(),
     };
+    let mut view = view;
+    let filters = parse_field_filters(form);
+    if let Ok(f) = &filters {
+        view.field_filters = f.clone();
+    }
     let empty = HeaderMap::new();
     macro_rules! fail {
         ($msg:expr) => {
@@ -412,6 +495,9 @@ async fn save(state: &AppState, f: &AuthForm, existing: Option<Rule>) -> AppResu
             Some(k) => kinds.push(k),
             None => fail!("Unknown event kind."),
         }
+    }
+    if let Err(e) = filters {
+        fail!(e);
     }
     let ext = match parse_ext(&view) {
         Ok(x) => x,

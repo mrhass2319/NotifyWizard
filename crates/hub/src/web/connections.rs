@@ -496,6 +496,34 @@ struct SourceFormView {
     diag: Option<Value>,
     version: Option<String>,
     status_at: Option<chrono::DateTime<chrono::Utc>>,
+    detected: Option<Value>,
+}
+
+/// AppKind whose display name or slug matches an app-reported `appName`.
+fn app_from_reported(name: &str) -> Option<AppKind> {
+    let n = name.trim().to_ascii_lowercase();
+    AppKind::ALL.iter().copied().find(|a| a.slug() == n || a.display_name().to_ascii_lowercase() == n)
+}
+
+/// What the connector discovered through the app's API (status + cached metadata).
+fn detected_ctx(s: &Source) -> Option<Value> {
+    let m = s.status.as_ref()?.metadata.as_ref()?;
+    let reported = m.app_name.as_deref().and_then(app_from_reported);
+    let mismatch = m.app_name.is_some() && reported.is_some_and(|a| a != s.app);
+    let lists: Vec<Value> = shared_types::SourceMetadata::FILTER_FIELDS
+        .iter()
+        .map(|&(f, l)| (l, m.values_for(f).len()))
+        .chain([("Applications", m.applications.len())])
+        .filter(|(_, n)| *n > 0)
+        .map(|(l, n)| context! { label => l, count => n })
+        .collect();
+    Some(context! {
+        app_name => &m.app_name, version => &m.version, instance_name => &m.instance_name,
+        suggested_name => &m.instance_name, mismatch => mismatch,
+        suggested_app => reported.filter(|_| mismatch).map(|a| a.slug()),
+        suggested_app_name => reported.filter(|_| mismatch).map(|a| a.display_name()),
+        lists => lists, refreshed_at => m.refreshed_at.map(|t| t.to_rfc3339()),
+    })
 }
 
 impl From<&Source> for SourceFormView {
@@ -518,6 +546,7 @@ impl From<&Source> for SourceFormView {
             diag: Some(diag_ctx(s)),
             version: s.status.as_ref().and_then(|st| st.app_version.clone()),
             status_at: s.status_at,
+            detected: detected_ctx(s),
         }
     }
 }
@@ -776,7 +805,19 @@ async fn save_source(state: &AppState, f: &AuthForm, existing: Option<Source>) -
         diag: existing.as_ref().map(diag_ctx),
         version: existing.as_ref().and_then(|s| s.status.as_ref()).and_then(|st| st.app_version.clone()),
         status_at: existing.as_ref().and_then(|s| s.status_at),
+        detected: existing.as_ref().and_then(detected_ctx),
     };
+    let reported_name = existing
+        .as_ref()
+        .and_then(|s| s.status.as_ref())
+        .and_then(|st| st.metadata.as_ref())
+        .and_then(|m| m.instance_name.clone());
+    if view.name.is_empty() || form.checked("use_detected_name") {
+        let fallback = AppKind::from_slug(&view.app).map(|a| a.display_name().to_owned());
+        if let Some(n) = reported_name.or(fallback) {
+            view.name = util::truncate(&n, 100);
+        }
+    }
     let empty = HeaderMap::new();
     macro_rules! fail {
         ($msg:expr) => {

@@ -22,14 +22,71 @@
 
   {% if dest.kind == "resend" %}
   {% if not resend_configured %}<div class="notice notice-warn">Set the Resend API key in <a href="/settings">Settings</a> before this destination can send.</div>{% endif %}
-  <label for="from">From</label>
-  <input id="from" name="from" required maxlength="320" value="{{ dest.from }}" placeholder="NotifyWizard &lt;alerts@yourdomain.com&gt;">
-  <p class="help">Must use a domain verified in your Resend account.</p>
-  <label for="to">Recipients</label>
-  <textarea id="to" name="to" rows="4" required>{{ dest.to }}</textarea>
-  <p class="help">One per line or comma-separated; up to 50.</p>
-  <label for="reply_to">Reply-to (optional)</label>
-  <input id="reply_to" name="reply_to" type="email" maxlength="320" value="{{ dest.reply_to }}">
+  {% if resend_api.hint and resend_configured %}<div class="notice notice-info small">{{ resend_api.hint }}</div>{% endif %}
+
+  <fieldset class="plain-fieldset stack">
+    <legend class="strong">Sender</legend>
+    {% if resend_api.inboxes %}
+    <label><input type="radio" name="sender_mode" value="inbox"{% if dest.sender_mode == "inbox" %} checked{% endif %}> A Resend inbox</label>
+    <label class="sr-only" for="from_inbox">Inbox</label>
+    <select id="from_inbox" name="from_inbox">{% for i in resend_api.inboxes %}<option value="{{ i.sender }}"{% if i.sender == dest.from %} selected{% endif %}>{{ i.sender }}</option>{% endfor %}</select>
+    {% endif %}
+    {% if resend_api.domains %}
+    <label><input type="radio" name="sender_mode" value="domain"{% if dest.sender_mode == "domain" %} checked{% endif %}> An address on a verified domain</label>
+    <div class="form-grid">
+      <div class="field"><label for="from_name">Display name (optional)</label><input id="from_name" name="from_name" maxlength="100" value="{{ dest.from_name }}" placeholder="NotifyWizard"></div>
+      <div class="field"><label for="from_local">Address</label><input id="from_local" name="from_local" maxlength="64" value="{{ dest.from_local }}" placeholder="alerts"></div>
+      <div class="field"><label for="from_domain">@ domain</label>
+        <select id="from_domain" name="from_domain">{% for d in resend_api.domains %}<option value="{{ d.name }}"{% if d.name == dest.from_domain %} selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></div>
+    </div>
+    {% endif %}
+    {% if resend_api.inboxes or resend_api.domains %}
+    <label><input type="radio" name="sender_mode" value="manual"{% if dest.sender_mode == "manual" %} checked{% endif %}> Type the sender</label>
+    {% else %}<input type="hidden" name="sender_mode" value="manual">{% endif %}
+    <label for="from">From</label>
+    <input id="from" name="from" maxlength="320" value="{{ dest.from if dest.sender_mode == 'manual' else '' }}" placeholder="NotifyWizard &lt;alerts@yourdomain.com&gt;">
+    <p class="help">Must use a domain verified in your Resend account.</p>
+  </fieldset>
+
+  <fieldset class="plain-fieldset stack">
+    <legend class="strong">Recipients</legend>
+    <label><input type="radio" name="recipients_mode" value="manual"{% if dest.recipients_mode == "manual" %} checked{% endif %}> These addresses (one email, recipients see each other)</label>
+    <label for="to" class="sr-only">Recipients</label>
+    <textarea id="to" name="to" rows="4">{{ dest.to }}</textarea>
+    <p class="help">One per line or comma-separated; up to 50.</p>
+
+    <label><input type="radio" name="recipients_mode" value="list"{% if dest.recipients_mode == "list" %} checked{% endif %}{% if not recipient_lists %} disabled{% endif %}> A recipient list (one private email each)</label>
+    {% if recipient_lists %}
+    <label class="sr-only" for="list_id">Recipient list</label>
+    <select id="list_id" name="list_id">{% for l in recipient_lists %}<option value="{{ l.id }}"{% if l.id == dest.list_id %} selected{% endif %}>{{ l.name }} ({{ l.count }})</option>{% endfor %}</select>
+    {% endif %}
+    <p class="help"><a href="/recipient-lists">Manage recipient lists</a>{% if not recipient_lists %} (none yet){% endif %}.</p>
+
+    <label><input type="radio" name="recipients_mode" value="segment"{% if dest.recipients_mode == "segment" %} checked{% endif %}> A Resend segment (one private email per subscribed contact)</label>
+    {% set known_segment = dest.segment_id and dest.segment_id in resend_api.segment_ids %}
+    {% set known_topic = dest.topic_id and dest.topic_id in resend_api.topic_ids %}
+    <div class="form-grid">
+      {% if resend_api.segments %}
+      <div class="field"><label for="segment_id">Segment</label>
+        <select id="segment_id" name="segment_id"><option value="">—</option>{% for sg in resend_api.segments %}<option value="{{ sg.id }}"{% if sg.id == dest.segment_id %} selected{% endif %}>{{ sg.label }}</option>{% endfor %}</select></div>
+      {% endif %}
+      <div class="field"><label for="segment_manual">{{ "…or segment id" if resend_api.segments else "Segment id" }}</label><input id="segment_manual" name="segment_manual" maxlength="64" value="{{ dest.segment_id if (dest.segment_id and not known_segment) else '' }}" placeholder="78261eea-8f8b-4381-83c6-79fa7120f1cf"></div>
+      {% if resend_api.topics %}
+      <div class="field"><label for="topic_id">Topic (optional)</label>
+        <select id="topic_id" name="topic_id"><option value="">— none —</option>{% for t in resend_api.topics %}<option value="{{ t.id }}"{% if t.id == dest.topic_id %} selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></div>
+      {% endif %}
+      <div class="field"><label for="topic_manual">{{ "…or topic id" if resend_api.topics else "Topic id (optional)" }}</label><input id="topic_manual" name="topic_manual" maxlength="64" value="{{ dest.topic_id if (dest.topic_id and not known_topic) else '' }}"></div>
+    </div>
+    <p class="help">Unsubscribed and suppressed contacts are skipped; with a topic, contacts who opted out of it are skipped by Resend. Up to {{ max_expanded }} recipients, sent with the batch API.</p>
+  </fieldset>
+
+  {% set reply_known = dest.reply_to and dest.reply_to in resend_api.inbox_emails %}
+  {% if resend_api.inboxes %}
+  <label for="reply_to_inbox">Reply-to inbox (optional)</label>
+  <select id="reply_to_inbox" name="reply_to_inbox"><option value="">— none —</option>{% for i in resend_api.inboxes %}<option value="{{ i.email }}"{% if i.email == dest.reply_to %} selected{% endif %}>{{ i.sender }}</option>{% endfor %}</select>
+  {% endif %}
+  <label for="reply_to">{{ "…or another reply-to address" if resend_api.inboxes else "Reply-to (optional)" }}</label>
+  <input id="reply_to" name="reply_to" type="email" maxlength="320" value="{{ dest.reply_to if not reply_known else '' }}">
   {% else %}
   <label for="url">Apprise URL</label>
   {% if dest.redacted_url %}
@@ -56,6 +113,7 @@
       <li>Use <a href="/destinations">Send test</a> after saving to verify delivery.</li>
       <li>Rules decide which events reach this destination.</li>
       <li>Sensitive events are redacted unless you allow sensitive content.</li>
+      {% if dest.kind == "resend" %}<li>See your <a href="/resend">Resend account</a> for domains, segments and webhook status.</li>{% endif %}
     </ul>
   </section>
   {% if dest.id and can_operate %}

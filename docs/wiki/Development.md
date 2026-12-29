@@ -87,8 +87,24 @@ shellcheck packaging/linux/install.sh scripts/build_linux_release.sh scripts/rel
 | Unit tests | `#[cfg(test)]` modules inside each crate |
 | Webhook parsing | `crates/adapters/tests/webhooks.rs` with fixtures in `crates/adapters/tests/fixtures/` |
 | Polling | `crates/adapters/tests/poll.rs` (mock HTTP servers via `wiremock`) |
-| Hub web layer | `crates/hub/src/web/tests.rs` |
-| apprise-rs services | Contract tests against mock servers |
+| App health extras and metadata *(v0.3.0)* | `crates/adapters/tests/health_metadata.rs`: the new health and discovery endpoints against `wiremock`, including the 404 fallbacks for older app versions |
+| Hub web layer | `crates/hub/src/web/tests.rs`; *v0.3.0:* `tests_health.rs` (health transitions, metadata pickers, discovery) and `tests_resend.rs` (pickers, recipient lists, segment delivery, webhook registration, with Resend mocked) |
+| resend-client | `crates/resend-client/src/tests.rs` and *(v0.3.0)* `tests_account.rs`: every endpoint against `wiremock` |
+| apprise-rs services | `crates/apprise-rs/src/services/contracts.rs` *(v0.3.0)*: see [Service contract tests](#service-contract-tests) |
+
+### Service contract tests
+
+*New in v0.3.0.* `contracts.rs` has one table-driven case for **every** apprise-rs service (214). Each case:
+
+1. parses a representative URL and rejects a malformed one;
+2. sends through a test transport (`Transport::redirected`) to a local mock server, and checks the production URL the service asked for, the method, the auth headers, and the payload (title/body escaping and notify-type mapping);
+3. maps upstream 401 and 500 responses to failures.
+
+Services that are not plain HTTP (email over SMTP, Delta Chat, Nostr, AMQP, APRS, Growl, IRC, MQTT, rsyslog, SMPP, XMPP) are listed in `NON_HTTP` with the tests that exercise them against local stubs. The guard test `every_service_has_a_contract` fails when a service has no case, or a case names an unknown service, so a new service can't land without a contract.
+
+```bash
+cargo test -p apprise-rs contracts
+```
 
 ## End-to-end smoke test
 
@@ -165,7 +181,7 @@ The release profile uses thin LTO, one codegen unit and stripped symbols.
 
 ### Adding a notification service
 
-Port the service into `crates/apprise-rs` following the existing service modules, route all HTTP through the shared transport (so the egress policy applies), add mock-server contract tests, and list it in the crate README.
+Port the service into `crates/apprise-rs` following the existing service modules, route all HTTP through the shared transport (so the egress policy applies), add a case to `services/contracts.rs` (or a `NON_HTTP` entry pointing at its stub test; the coverage guard enforces this), and list it in the crate README.
 
 ## Documentation and the wiki
 

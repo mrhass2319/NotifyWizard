@@ -465,9 +465,146 @@ pub struct SourceStatus {
     /// Short, secret-free reason for the last refusal.
     #[serde(default)]
     pub last_rejected_reason: Option<String>,
+    /// Cached, bounded app metadata (tags, profiles, genres...) used by the hub UI pickers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<SourceMetadata>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+/// Lookup values discovered from an upstream app's read APIs. Every list is
+/// bounded by [`SourceMetadata::MAX_VALUES`] entries of at most
+/// [`SourceMetadata::MAX_VALUE_LEN`] characters (see [`SourceMetadata::bounded`]).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct SourceMetadata {
+    /// Application name as reported by the app (e.g. `Sonarr`).
+    #[serde(default)]
+    pub app_name: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
+    /// User-chosen instance name (Servarr `instanceName`).
+    #[serde(default)]
+    pub instance_name: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub quality_profiles: Vec<String>,
+    #[serde(default)]
+    pub indexers: Vec<String>,
+    #[serde(default)]
+    pub download_clients: Vec<String>,
+    #[serde(default)]
+    pub categories: Vec<String>,
+    #[serde(default)]
+    pub genres: Vec<String>,
+    #[serde(default)]
+    pub libraries: Vec<String>,
+    /// Applications linked to Prowlarr.
+    #[serde(default)]
+    pub applications: Vec<String>,
+    /// Id → label maps used by the connector to resolve numeric ids; never sent to the hub UI.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tag_ids: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub quality_profile_ids: BTreeMap<String, String>,
+    #[serde(default)]
+    pub refreshed_at: Option<DateTime<Utc>>,
+}
+
+impl SourceMetadata {
+    pub const MAX_VALUES: usize = 200;
+    pub const MAX_VALUE_LEN: usize = 100;
+
+    /// Event field name → metadata list, for rule filters and pickers.
+    pub const FILTER_FIELDS: &'static [(&'static str, &'static str)] = &[
+        ("tags", "Tags"),
+        ("quality_profile", "Quality profile"),
+        ("indexer", "Indexer"),
+        ("download_client", "Download client"),
+        ("category", "Download category"),
+        ("genres", "Genre"),
+        ("library", "Library"),
+    ];
+
+    pub fn values_for(&self, field: &str) -> &[String] {
+        match field {
+            "tags" => &self.tags,
+            "quality_profile" => &self.quality_profiles,
+            "indexer" => &self.indexers,
+            "download_client" => &self.download_clients,
+            "category" => &self.categories,
+            "genres" => &self.genres,
+            "library" => &self.libraries,
+            "application" => &self.applications,
+            _ => &[],
+        }
+    }
+
+    fn clip(v: &str) -> Option<String> {
+        let t: String = v.trim().chars().filter(|c| !c.is_control()).take(Self::MAX_VALUE_LEN).collect();
+        let t = t.trim().to_owned();
+        (!t.is_empty()).then_some(t)
+    }
+
+    fn bound_list(list: &mut Vec<String>) {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut out: Vec<String> = Vec::new();
+        for v in list.iter().filter_map(|v| Self::clip(v)) {
+            if seen.insert(v.to_lowercase()) {
+                out.push(v);
+            }
+        }
+        out.sort_by_key(|v| v.to_lowercase());
+        out.truncate(Self::MAX_VALUES);
+        *list = out;
+    }
+
+    fn bound_map(map: &mut BTreeMap<String, String>) {
+        let m = std::mem::take(map);
+        *map = m
+            .into_iter()
+            .filter_map(|(k, v)| Some((Self::clip(&k)?, Self::clip(&v)?)))
+            .take(Self::MAX_VALUES * 2)
+            .collect();
+    }
+
+    /// Trim, drop empty/control characters, dedupe (case-insensitive), sort and cap every list.
+    pub fn bounded(mut self) -> Self {
+        for list in [
+            &mut self.tags,
+            &mut self.quality_profiles,
+            &mut self.indexers,
+            &mut self.download_clients,
+            &mut self.categories,
+            &mut self.genres,
+            &mut self.libraries,
+            &mut self.applications,
+        ] {
+            Self::bound_list(list);
+        }
+        Self::bound_map(&mut self.tag_ids);
+        Self::bound_map(&mut self.quality_profile_ids);
+        self.app_name = self.app_name.as_deref().and_then(Self::clip);
+        self.version = self.version.as_deref().and_then(Self::clip);
+        self.instance_name = self.instance_name.as_deref().and_then(Self::clip);
+        self
+    }
+
+    /// Copy for the hub: bounded lists without the connector-only id maps.
+    pub fn for_hub(&self) -> Self {
+        let mut m = self.clone().bounded();
+        m.tag_ids.clear();
+        m.quality_profile_ids.clear();
+        m
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.app_name.is_none()
+            && self.version.is_none()
+            && Self::FILTER_FIELDS.iter().all(|(f, _)| self.values_for(f).is_empty())
+            && self.applications.is_empty()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum HealthLevel {
     #[default]
@@ -697,6 +834,28 @@ pub struct PollState {
     pub snapshot: BTreeMap<String, serde_json::Value>,
 }
 
+/// `health_category` field values on health-transition events
+/// (`HealthIssue` / `HealthRestored` / `ApplicationUpdate`).
+pub mod health_category {
+    pub const SOURCE_UNREACHABLE: &str = "source_unreachable";
+    pub const SOURCE_AUTH: &str = "source_auth";
+    pub const APP_HEALTH: &str = "app_health";
+    pub const APP_UPDATE: &str = "app_update";
+    pub const CONNECTOR_OFFLINE: &str = "connector_offline";
+    pub const DESTINATION_FAILING: &str = "destination_failing";
+    pub const RESEND_ACCOUNT: &str = "resend_account";
+
+    pub const ALL: &[(&str, &str)] = &[
+        (CONNECTOR_OFFLINE, "Connector offline / back online"),
+        (SOURCE_UNREACHABLE, "Source unreachable / reachable again"),
+        (SOURCE_AUTH, "Source authentication failed / access denied"),
+        (APP_HEALTH, "App health warnings (disk, queue, indexers...)"),
+        (APP_UPDATE, "App update available"),
+        (DESTINATION_FAILING, "Destination delivery failing / recovered"),
+        (RESEND_ACCOUNT, "Resend account (domains, webhook, API key, bounce rate)"),
+    ];
+}
+
 // ---- connector <-> hub protocol -------------------------------------------
 
 pub mod protocol {
@@ -763,5 +922,25 @@ mod tests {
             assert_eq!(EventKind::from_slug(&kind.slug()), Some(kind));
         }
         assert_eq!(EventKind::ManualInteractionRequired.label(), "Manual Interaction Required");
+    }
+
+    #[test]
+    fn metadata_is_bounded() {
+        let mut m = SourceMetadata {
+            tags: (0..500).map(|i| format!("  tag{i:03} ")).collect(),
+            genres: vec!["Drama".into(), "drama".into(), " ".into(), "x\u{7}y".into(), "a".repeat(500)],
+            app_name: Some(" Sonarr ".into()),
+            ..Default::default()
+        };
+        m.tag_ids.insert("1".into(), "4k".into());
+        let b = m.for_hub();
+        assert_eq!(b.tags.len(), SourceMetadata::MAX_VALUES);
+        assert_eq!(b.tags[0], "tag000");
+        assert_eq!(b.genres.len(), 3);
+        assert!(b.genres.iter().all(|g| g.chars().count() <= SourceMetadata::MAX_VALUE_LEN));
+        assert!(b.genres.contains(&"xy".to_owned()));
+        assert_eq!(b.app_name.as_deref(), Some("Sonarr"));
+        assert!(b.tag_ids.is_empty(), "id maps stay on the connector");
+        assert!(!b.is_empty() && SourceMetadata::default().is_empty());
     }
 }

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}{{ l.name if l.id else "New recipient list" }}{% endblock %}
+{% block content %}
+{% import "macros.html" as m %}
+<div class="page-header">
+  <div>
+    {{ m.back("/recipient-lists", "Recipient lists") }}
+    <h1>{{ ("Edit " ~ l.name) if l.id else "New recipient list" }}</h1>
+  </div>
+</div>
+{% if error %}<div class="flash flash-error" role="alert">{{ error }}</div>{% endif %}
+<div class="grid-2 wide-left">
+<form method="post" action="{{ '/recipient-lists/' ~ l.id if l.id else '/recipient-lists' }}" class="card stack">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <fieldset class="plain-fieldset"{% if not can_operate %} disabled{% endif %}>
+  <legend class="sr-only">Recipient list</legend>
+  <label for="name">Name</label>
+  <input id="name" name="name" required maxlength="100" value="{{ l.name }}" placeholder="e.g. Family">
+  <label for="emails">Email addresses</label>
+  <textarea id="emails" name="emails" rows="12" class="mono" required>{{ l.emails }}</textarea>
+  <p class="help">One per line or comma-separated; duplicates are removed; up to {{ max }}.</p>
+  </fieldset>
+  {% if can_operate %}<button type="submit" class="btn btn-primary">Save list</button>{% endif %}
+</form>
+<aside class="stack">
+  {% if l.used_by %}<section class="card"><h2>Used by</h2><ul class="plain small">{% for d in l.used_by %}<li>{{ d }}</li>{% endfor %}</ul></section>{% endif %}
+  {% if l.id and can_operate %}
+  <section class="card">
+    <h2>Danger zone</h2>
+    {{ m.post_button("/recipient-lists/" ~ l.id ~ "/delete", csrf, "Delete list", "btn btn-danger-outline", "Destinations using this list must be changed first.") }}
+  </section>
+  {% endif %}
+</aside>
+</div>
+{% endblock %}

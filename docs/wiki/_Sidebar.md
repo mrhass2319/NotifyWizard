@@ -11,8 +11,10 @@
 - [ntfy-compatible Ingest](ntfy-Ingest)
 - [Destinations](Destinations)
 - [URL Builder](URL-Builder)
+- [Resend](Resend)
 - [Rules and Templates](Rules-and-Templates)
 - [Newsletters](Newsletters)
+- [Health Notifications](Health-Notifications)
 
 **🛡️ Running it**
 - [Security Model](Security-Model)

@@ -263,6 +263,29 @@ pub(crate) async fn health(api: &Api<'_>) -> Result<Vec<HealthCheck>, AdapterErr
     Ok(health_from(&transfer, maindata.as_ref()))
 }
 
+/// Category names (`/api/v2/torrents/categories` → `{name: {name, savePath}}`; paths dropped)
+/// and tags (`/api/v2/torrents/tags` → `["a", ...]`). Missing endpoints (old versions) → empty.
+pub(crate) async fn categories_and_tags(api: &Api<'_>) -> Result<(Vec<String>, Vec<String>), AdapterError> {
+    let soft = |r: Result<Value, AdapterError>| match r {
+        Ok(v) => Ok(v),
+        Err(AdapterError::Status(_) | AdapterError::Malformed(_) | AdapterError::Forbidden(_)) => Ok(Value::Null),
+        Err(e) => Err(e),
+    };
+    let cats = soft(get_json(api, "/api/v2/torrents/categories", &[], MAX_RESPONSE_BYTES).await)?;
+    let tags = soft(get_json(api, "/api/v2/torrents/tags", &[], MAX_RESPONSE_BYTES).await)?;
+    let categories = cats.as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default();
+    let tags =
+        tags.as_array().map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
+    Ok((categories, tags))
+}
+
+pub(crate) async fn version(api: &Api<'_>) -> Result<Option<String>, AdapterError> {
+    let f = get(api, "/api/v2/app/version", &[], 4096).await?;
+    let v = f.text();
+    let v = v.trim();
+    Ok((!v.is_empty()).then(|| v.chars().take(40).collect()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

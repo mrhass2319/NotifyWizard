@@ -13,14 +13,18 @@
 //!   password are configured they are sent as HTTP Basic credentials (for a
 //!   reverse proxy in front of JDownloader).
 //!
+//! * Health (optional, skipped on 404): `GET /downloadcontroller/getCurrentState`
+//!   (a JSON string) and `GET /system/getSystemInfos` (`heapUsed`/`heapMax`).
+//!
 //! Package `saveTo` folders are never requested or emitted.
 
 use chrono::Utc;
 use serde_json::{json, Value};
-use shared_types::{AppKind, HealthCheck, Origin, PollState};
+use shared_types::{AppKind, HealthCheck, HealthLevel, Origin, PollState};
 
 use crate::downloads::{diff_downloads, DownloadItem, Phase};
-use crate::event::{as_list, bool_at, i64_at, id_str, put, s, short_hash, EventCtx};
+use crate::event::{as_list, bool_at, human_size, i64_at, id_str, put, s, short_hash, EventCtx};
+use crate::health::{check, SYNTH_DOWNLOADS, SYNTH_MEMORY};
 use crate::http::{check_status, Api, Fetched, MAX_RESPONSE_BYTES};
 use crate::servarr::common::PollOutput;
 use crate::AdapterError;
@@ -112,8 +116,45 @@ pub(crate) async fn poll(api: &Api<'_>, state: &mut PollState) -> Result<PollOut
     Ok(PollOutput { events, version, warnings: Vec::new() })
 }
 
+/// Optional read-only GET; 404/odd payloads (older JDownloader builds) are skipped.
+async fn optional_get(api: &Api<'_>, path: &str) -> Result<Option<Value>, AdapterError> {
+    match api.get_raw(path, &[], &[], 64 * 1024).await.and_then(lenient_json) {
+        Ok(v) => Ok(Some(v)),
+        Err(AdapterError::Status(_) | AdapterError::Malformed(_) | AdapterError::Forbidden(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// `/downloadcontroller/getCurrentState` (`"RUNNING"`, `"IDLE"`, `"PAUSE"`, `"STOPPED_STATE"`...)
+/// and `/system/getSystemInfos` (`heapUsed`, `heapMax`).
+pub(crate) fn health_from(state: Option<&Value>, infos: Option<&Value>) -> Vec<HealthCheck> {
+    let mut out = Vec::new();
+    if let Some(st) = state.and_then(Value::as_str).map(str::to_ascii_uppercase) {
+        if st.contains("PAUSE") {
+            out.push(check(SYNTH_DOWNLOADS, HealthLevel::Notice, "Downloads are paused", None));
+        }
+    }
+    if let Some(i) = infos {
+        if let (Some(used), Some(max)) = (i64_at(i, "heapUsed"), i64_at(i, "heapMax").filter(|m| *m > 0)) {
+            let pct = used.saturating_mul(100) / max;
+            if pct >= 90 {
+                out.push(check(
+                    SYNTH_MEMORY,
+                    HealthLevel::Warning,
+                    &format!("Java heap {pct}% used ({} of {})", human_size(used), human_size(max)),
+                    None,
+                ));
+            }
+        }
+    }
+    out
+}
+
 pub(crate) async fn health(api: &Api<'_>) -> Result<Vec<HealthCheck>, AdapterError> {
-    version(api).await.map(|_| Vec::new())
+    version(api).await?;
+    let state = optional_get(api, "/downloadcontroller/getCurrentState").await?;
+    let infos = optional_get(api, "/system/getSystemInfos").await?;
+    Ok(health_from(state.as_ref(), infos.as_ref()))
 }
 
 #[cfg(test)]

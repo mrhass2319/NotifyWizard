@@ -77,7 +77,53 @@ fn positive(v: Option<i64>) -> Option<i64> {
     v.filter(|n| *n > 0)
 }
 
+/// Tags (labels from webhooks, ids from the API — resolved by the connector), genres and
+/// quality profile id of the series/movie/artist, used by rule filters.
+fn library_fields(flavor: Flavor, v: &Value, fields: &mut Fields) {
+    let obj = match flavor {
+        Flavor::Episode => at(v, "series"),
+        Flavor::Movie => at(v, "movie"),
+        Flavor::Music => at(v, "artist"),
+        Flavor::Indexer => None,
+    };
+    let Some(obj) = obj else { return };
+    let tags: Vec<Value> = obj
+        .get("tags")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter(|t| t.is_string() || t.is_u64() || t.is_i64())
+                .take(50)
+                .map(|t| match t {
+                    Value::String(s) => Value::String(crate::event::truncate(s, 100)),
+                    other => other.clone(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if !tags.is_empty() {
+        fields.insert("tags".into(), Value::Array(tags));
+    }
+    let genres: Vec<Value> = obj
+        .get("genres")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter().filter_map(Value::as_str).take(20).map(|g| Value::String(crate::event::truncate(g, 100))).collect()
+        })
+        .unwrap_or_default();
+    if !genres.is_empty() && !fields.contains_key("genres") {
+        fields.insert("genres".into(), Value::Array(genres));
+    }
+    put(fields, "quality_profile_id", positive(i64_at(obj, "qualityProfileId")));
+}
+
 fn media_of(flavor: Flavor, v: &Value) -> Media {
+    let mut media = media_core(flavor, v);
+    library_fields(flavor, v, &mut media.fields);
+    media
+}
+
+fn media_core(flavor: Flavor, v: &Value) -> Media {
     let mut fields = Fields::new();
     match flavor {
         Flavor::Episode => {
@@ -462,6 +508,7 @@ pub(crate) async fn poll(p: &Profile, api: &Api<'_>, state: &mut PollState) -> R
     let version = s(&status, "version").map(str::to_owned);
     let primed = state.primed;
     let mut events = Vec::new();
+    let mut warnings = Vec::new();
 
     let health = api.get(&format!("{}/health", p.api), &[]).await?;
     events.extend(diff_health(&ctx, &health, state, primed));
@@ -483,13 +530,35 @@ pub(crate) async fn poll(p: &Profile, api: &Api<'_>, state: &mut PollState) -> R
         q.extend_from_slice(p.include_query());
         let queue = api.get(&format!("{}/queue", p.api), &q).await?;
         events.extend(queue_events(p, &ctx, &queue, state, primed));
+        if let Some(w) = queue_warning(state) {
+            warnings.push(w);
+        }
     }
 
     for e in &events {
         remember(state, &e.dedup_key);
     }
     state.primed = true;
-    Ok(PollOutput { events, version, warnings: Vec::new() })
+    Ok(PollOutput { events, version, warnings })
+}
+
+/// Aggregate health item for queue entries flagged on at least two consecutive polls.
+fn queue_warning(state: &PollState) -> Option<shared_types::HealthCheck> {
+    let n = state
+        .snapshot
+        .get("queue_warn")
+        .and_then(Value::as_object)
+        .map(|m| m.values().filter(|c| c.as_u64().unwrap_or(0) >= 2).count())
+        .unwrap_or(0);
+    (n > 0).then(|| {
+        let noun = if n == 1 { "download needs" } else { "downloads need" };
+        crate::health::check(
+            crate::health::SYNTH_QUEUE,
+            shared_types::HealthLevel::Warning,
+            &format!("{n} queued {noun} attention (stalled or warning)"),
+            None,
+        )
+    })
 }
 
 /// Diff `[{source,type,message,wikiUrl}]` against the stored snapshot.

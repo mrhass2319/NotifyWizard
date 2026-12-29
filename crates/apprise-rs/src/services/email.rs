@@ -285,3 +285,113 @@ impl Notifier for Email {
         combine(outcomes)
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::expect_used)]
+mod tests {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::TcpListener;
+
+    use super::*;
+    use crate::NotifyType;
+
+    fn msg(format: BodyFormat) -> Message {
+        Message {
+            title: "Alert \"1\" <&>".into(),
+            body: "Line1 & <b>x</b>\nLine2".into(),
+            format,
+            notify_type: NotifyType::Failure,
+        }
+    }
+
+    #[test]
+    fn parses_well_known_and_custom_servers() {
+        let e = Email::from_url("mailto://joe:GmailPW@gmail.com?to=ops@example.com").expect("gmail");
+        assert_eq!((e.smtp_host.as_str(), e.port, e.mode), ("smtp.gmail.com", 587, Mode::StartTls));
+        assert_eq!(e.login.as_deref(), Some("joe@gmail.com"));
+        assert_eq!(e.to[0].email.to_string(), "ops@example.com");
+        assert!(!e.redacted_url().contains("GmailPW"));
+
+        let e = Email::from_url("mailtos://me:pw@example.com?smtp=mx.example.com&mode=ssl&cc=c@example.com")
+            .expect("custom");
+        assert_eq!((e.smtp_host.as_str(), e.port, e.mode), ("mx.example.com", 465, Mode::Ssl));
+        assert_eq!(e.from.email.to_string(), "me@example.com");
+        assert_eq!(e.to[0].email.to_string(), "me@example.com", "defaults to the sender");
+
+        for bad in [
+            "mailto://me:pw@example.com?mode=plain",
+            "mailto://me:pw@example.com?mode=bogus",
+            "mailto://me:pw@example.com?to=not-an-address",
+            "mailto://example.com",
+        ] {
+            assert!(Email::from_url(bad).is_err(), "{bad} should be rejected");
+        }
+    }
+
+    #[test]
+    fn builds_plain_and_html_alternatives() {
+        let e = Email::from_url("mailtos://me:pw@example.com?to=ops@example.com&cc=c@example.com&reply=r@example.com")
+            .expect("parse");
+        let to = e.to[0].clone();
+        let text = String::from_utf8(e.build(&to, &msg(BodyFormat::Text)).expect("build").formatted()).expect("utf8");
+        assert!(
+            text.contains("Subject: \"Alert \\\"1\\\" <&>\"") || text.contains("Subject: Alert \"1\" <&>"),
+            "{text}"
+        );
+        assert!(text.contains("To: ops@example.com") && text.contains("Cc: c@example.com"), "{text}");
+        assert!(text.contains("Reply-To: r@example.com"), "{text}");
+        assert!(text.contains("Content-Type: text/plain") && text.contains("Line1 & <b>x</b>"), "{text}");
+
+        let md = String::from_utf8(e.build(&to, &msg(BodyFormat::Markdown)).expect("build").formatted()).expect("utf8");
+        assert!(md.contains("multipart/alternative") && md.contains("text/html"), "{md}");
+        assert!(md.contains("Line1 &amp; "), "HTML part must escape markup: {md}");
+
+        let untitled = Message { title: String::new(), ..msg(BodyFormat::Text) };
+        let out = String::from_utf8(e.build(&to, &untitled).expect("build").formatted()).expect("utf8");
+        assert!(out.contains(&format!("Subject: {APP_ID} Notification")), "{out}");
+    }
+
+    /// Minimal SMTP server: sends `banner`, answers EHLO with `ehlo`, and
+    /// returns everything the client sent.
+    async fn smtp_stub(banner: &'static str, ehlo: &'static str) -> (u16, tokio::task::JoinHandle<String>) {
+        let l = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+        let port = l.local_addr().expect("addr").port();
+        let task = tokio::spawn(async move {
+            let (s, _) = l.accept().await.expect("accept");
+            let (r, mut w) = s.into_split();
+            let mut r = BufReader::new(r);
+            let mut seen = String::new();
+            w.write_all(banner.as_bytes()).await.expect("banner");
+            let mut line = String::new();
+            while r.read_line(&mut line).await.unwrap_or(0) > 0 {
+                seen.push_str(&line);
+                let reply = if line.starts_with("EHLO") { ehlo } else { "221 bye\r\n" };
+                if w.write_all(reply.as_bytes()).await.is_err() || !line.starts_with("EHLO") {
+                    break;
+                }
+                line.clear();
+            }
+            seen
+        });
+        (port, task)
+    }
+
+    #[tokio::test]
+    async fn refuses_server_without_starttls_and_never_sends_credentials() {
+        let (port, server) = smtp_stub("220 stub ESMTP\r\n", "250-stub\r\n250 AUTH PLAIN LOGIN\r\n").await;
+        let n = parse(&format!("mailto://me:SmtpS3cret@127.0.0.1:{port}?to=ops@example.com")).expect("parse");
+        let out = n.send(&Transport::for_tests(), &msg(BodyFormat::Text)).await;
+        assert!(matches!(&out, Outcome::Rejected { reason } if !reason.contains("SmtpS3cret")), "{out:?}");
+        let seen = server.await.expect("server");
+        assert!(seen.starts_with("EHLO"), "{seen}");
+        assert!(!seen.contains("AUTH") && !seen.contains("MAIL FROM"), "plaintext session went too far: {seen}");
+    }
+
+    #[tokio::test]
+    async fn maps_smtp_refusal_banner() {
+        let (port, _server) = smtp_stub("554 no service\r\n", "554 no service\r\n").await;
+        let n = parse(&format!("mailto://me:pw@127.0.0.1:{port}?to=ops@example.com")).expect("parse");
+        let out = n.send(&Transport::for_tests(), &msg(BodyFormat::Text)).await;
+        assert!(matches!(out, Outcome::Rejected { .. }), "{out:?}");
+    }
+}

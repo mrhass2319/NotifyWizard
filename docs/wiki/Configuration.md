@@ -8,7 +8,7 @@ The **hub** is configured entirely through environment variables. The **connecto
 Boolean variables accept `1`/`true`/`yes`/`on` and `0`/`false`/`no`/`off` (case-insensitive).
 
 > [!NOTE]
-> **v0.2.0** and **v0.2.1** add no environment variables and no `connector.toml` keys. In v0.2.1, the webhook HMAC secret and the qBittorrent API key are per-source settings in the UI, like the other app secrets. Newsletters, the URL builder, health checks and the ntfy ingest need no extra configuration. Their settings live in the UI and are stored in the encrypted store, and new source settings (app login, ntfy ingest, newsletter jobs) reach the connector through its normal sync.
+> **v0.2.0**, **v0.2.1** and **v0.3.0** add no environment variables and no `connector.toml` keys. In v0.2.1, the webhook HMAC secret and the qBittorrent API key are per-source settings in the UI, like the other app secrets. Newsletters, the URL builder, health checks and the ntfy ingest need no extra configuration. Their settings live in the UI and are stored in the encrypted store, and new source settings (app login, ntfy ingest, newsletter jobs) reach the connector through its normal sync.
 
 ## Hub environment variables
 
@@ -153,7 +153,8 @@ Some settings live in the encrypted store and are edited under **Settings** by a
 | Setting | Default | Notes |
 |---|---|---|
 | Brand | `NotifyWizard` | Name shown in the email layout header |
-| Resend API key / webhook secret | unset | Write-only; see [Destinations](Destinations#email-with-resend) |
+| Resend API key / webhook secret | unset | Write-only. A full-access key enables pickers and **Register webhook**; a sending-only key works with manual entry. See [Resend](Resend) |
+| Health notifications *(v0.3.0)* | off (categories: connector offline, source unreachable) | Categories and destinations; manages the rule "Health notifications". See [Health Notifications](Health-Notifications) |
 | Allow private targets | off | Permits LAN destinations, see [Destinations](Destinations#private-network-targets-and-ssrf-protection) |
 | Approved hosts | empty | Up to 100 entries (`host`, `host:port`, `[v6]:port`) |
 | Send quota per hour | `500` | 1 – 100,000 sends per workspace per hour; excess deliveries are deferred |

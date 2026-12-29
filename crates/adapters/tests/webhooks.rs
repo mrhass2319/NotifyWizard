@@ -316,3 +316,191 @@ fn questarr_webhooks() {
     assert!(parse("game.unknown", serde_json::json!({})).is_empty());
     assert!(matches!(parse_webhook(AppKind::Questarr, SRC, br#"{"data":{}}"#), Err(AdapterError::Malformed(_))));
 }
+
+/// `*` matches any run of characters (time-bucketed and hashed key parts).
+fn glob(pattern: &str, s: &str) -> bool {
+    match pattern.split_once('*') {
+        None => pattern == s,
+        Some((head, tail)) => {
+            s.starts_with(head) && (head.len()..=s.len()).any(|i| s.is_char_boundary(i) && glob(tail, &s[i..]))
+        }
+    }
+}
+
+/// One fixture per accepted payload type: (app, fixture, kind, dedup key after `src1:<app>:`, title).
+const WEBHOOK_TYPES: &[(AppKind, &str, EventKind, &str, &str)] = &[
+    (AppKind::Sonarr, "sonarr_test", EventKind::Test, "test:*", "Sonarr test notification"),
+    (AppKind::Sonarr, "sonarr_grab", EventKind::Grab, "grab:SABnzbd_nzo_abc123", "Severance S02E03"),
+    (AppKind::Sonarr, "sonarr_download", EventKind::Imported, "imported:SABnzbd_nzo_abc123:1203", "Severance S02E03"),
+    (
+        AppKind::Sonarr,
+        "sonarr_import_complete",
+        EventKind::ImportComplete,
+        "import_complete:SABnzbd_nzo_abc123:1203",
+        "Severance S02E03",
+    ),
+    (AppKind::Sonarr, "sonarr_rename", EventKind::Renamed, "renamed:7:*", "Severance"),
+    (AppKind::Sonarr, "sonarr_series_add", EventKind::MediaAdded, "added:7", "Severance"),
+    (AppKind::Sonarr, "sonarr_series_delete", EventKind::MediaDeleted, "deleted:7", "Severance"),
+    (AppKind::Sonarr, "sonarr_episode_file_delete", EventKind::FileDeleted, "file_deleted:555", "Severance S02E03"),
+    (AppKind::Sonarr, "sonarr_manual_interaction", EventKind::ManualInteractionRequired, "manual:A1B2C3D4E5", "*"),
+    (AppKind::Sonarr, "sonarr_health", EventKind::HealthIssue, "health:IndexerLongTermStatusCheck:warning:*", "*"),
+    (AppKind::Sonarr, "sonarr_health_restored", EventKind::HealthRestored, "health*", "*"),
+    (
+        AppKind::Sonarr,
+        "sonarr_application_update",
+        EventKind::ApplicationUpdate,
+        "update:4.0.15.2941",
+        "Sonarr updated",
+    ),
+    (AppKind::Radarr, "radarr_test", EventKind::Test, "test:*", "Radarr test notification"),
+    (AppKind::Radarr, "radarr_grab", EventKind::Grab, "grab:F00DBABE", "Dune: Part Two (2024)"),
+    (AppKind::Radarr, "radarr_download", EventKind::Imported, "imported:F00DBABE:42", "Dune: Part Two (2024)"),
+    (AppKind::Radarr, "radarr_rename", EventKind::Renamed, "renamed:42:*", "Dune: Part Two (2024)"),
+    (AppKind::Radarr, "radarr_movie_added", EventKind::MediaAdded, "added:42", "Dune: Part Two (2024)"),
+    (AppKind::Radarr, "radarr_movie_delete", EventKind::MediaDeleted, "deleted:42", "Dune: Part Two (2024)"),
+    (AppKind::Radarr, "radarr_movie_file_delete", EventKind::FileDeleted, "file_deleted:777", "Dune: Part Two (2024)"),
+    (AppKind::Radarr, "radarr_manual_interaction", EventKind::ManualInteractionRequired, "manual:*", "*"),
+    (AppKind::Radarr, "radarr_health", EventKind::HealthIssue, "health:*", "*"),
+    (AppKind::Radarr, "radarr_health_restored", EventKind::HealthRestored, "health*", "*"),
+    (
+        AppKind::Radarr,
+        "radarr_application_update",
+        EventKind::ApplicationUpdate,
+        "update:5.15.1.9463",
+        "Radarr updated",
+    ),
+    (AppKind::Lidarr, "lidarr_test", EventKind::Test, "test:*", "Lidarr test notification"),
+    (AppKind::Lidarr, "lidarr_grab", EventKind::Grab, "grab:*", "Radiohead – OK Computer"),
+    (AppKind::Lidarr, "lidarr_download", EventKind::Imported, "imported:DEADBEEF01:88", "Radiohead – OK Computer"),
+    (
+        AppKind::Lidarr,
+        "lidarr_album_download",
+        EventKind::Imported,
+        "imported:DEADBEEF01:88",
+        "Radiohead – OK Computer",
+    ),
+    (AppKind::Lidarr, "lidarr_rename", EventKind::Renamed, "renamed:5:*", "Radiohead"),
+    (AppKind::Lidarr, "lidarr_retag", EventKind::Retagged, "retagged:9001:*", "Radiohead – OK Computer"),
+    (AppKind::Lidarr, "lidarr_track_retag", EventKind::Retagged, "retagged:9001:*", "Radiohead – OK Computer"),
+    (AppKind::Lidarr, "lidarr_artist_add", EventKind::MediaAdded, "added:5", "Radiohead"),
+    (AppKind::Lidarr, "lidarr_artist_delete", EventKind::MediaDeleted, "deleted:5", "Radiohead"),
+    (AppKind::Lidarr, "lidarr_album_delete", EventKind::MediaDeleted, "deleted:album:88", "Radiohead – OK Computer"),
+    (AppKind::Lidarr, "lidarr_download_failure", EventKind::DownloadFailed, "download_failed:DEADBEEF01", "*"),
+    (AppKind::Lidarr, "lidarr_import_failure", EventKind::ImportFailed, "import_failed:DEADBEEF01:88", "*"),
+    (AppKind::Lidarr, "lidarr_health", EventKind::HealthIssue, "health:*", "*"),
+    (AppKind::Lidarr, "lidarr_application_update", EventKind::ApplicationUpdate, "update:2.9.6.4552", "Lidarr updated"),
+    (AppKind::Prowlarr, "prowlarr_test", EventKind::Test, "test:*", "Prowlarr test notification"),
+    (AppKind::Prowlarr, "prowlarr_grab", EventKind::Grab, "grab:*", "*"),
+    (AppKind::Prowlarr, "prowlarr_health", EventKind::HealthIssue, "health:IndexerStatusCheck:warning:*", "*"),
+    (AppKind::Prowlarr, "prowlarr_health_restored", EventKind::HealthRestored, "health*", "*"),
+    (AppKind::Prowlarr, "prowlarr_application_update", EventKind::ApplicationUpdate, "update:1.21.2.4649", "*"),
+    (AppKind::Seerr, "seerr_media_pending", EventKind::RequestCreated, "request:31:request_created", "*"),
+    (AppKind::Seerr, "seerr_media_approved", EventKind::RequestApproved, "request:31:request_approved", "*"),
+    (AppKind::Seerr, "seerr_media_auto_approved", EventKind::RequestApproved, "request:31:request_approved", "*"),
+    (AppKind::Seerr, "seerr_media_declined", EventKind::RequestDeclined, "request:31:request_declined", "*"),
+    (AppKind::Seerr, "seerr_media_available", EventKind::RequestAvailable, "request:31:request_available", "*"),
+    (AppKind::Seerr, "seerr_media_failed", EventKind::RequestFailed, "request:31:request_failed", "*"),
+    (AppKind::Seerr, "seerr_issue_created", EventKind::IssueReported, "issue:4:issue_reported", "*"),
+    (AppKind::Seerr, "seerr_issue_comment", EventKind::IssueReported, "issue:4:comment:*", "*"),
+    (AppKind::Seerr, "seerr_issue_resolved", EventKind::IssueResolved, "issue:4:issue_resolved", "*"),
+    (AppKind::Seerr, "seerr_test", EventKind::Test, "test:*", "*"),
+    (AppKind::Ombi, "ombi_new_request", EventKind::RequestCreated, "request:tv:17:request_created", "The Bear"),
+    (AppKind::Ombi, "ombi_request_approved", EventKind::RequestApproved, "request:*:request_approved", "*"),
+    (AppKind::Ombi, "ombi_request_declined", EventKind::RequestDeclined, "request:tv:17:request_declined", "The Bear"),
+    (
+        AppKind::Ombi,
+        "ombi_request_available",
+        EventKind::RequestAvailable,
+        "request:tv:17:request_available",
+        "The Bear",
+    ),
+    (
+        AppKind::Ombi,
+        "ombi_item_added_to_fault_queue",
+        EventKind::RequestFailed,
+        "request:tv:17:request_failed",
+        "The Bear",
+    ),
+    (AppKind::Ombi, "ombi_issue", EventKind::IssueReported, "issue:17:*:issue_reported", "The Bear"),
+    (AppKind::Ombi, "ombi_issue_comment", EventKind::IssueReported, "issue:17:*:issue_reported", "The Bear"),
+    (AppKind::Ombi, "ombi_issue_resolved", EventKind::IssueResolved, "issue:17:*:issue_resolved", "The Bear"),
+    (AppKind::Ombi, "ombi_test", EventKind::Test, "test:*", "*"),
+];
+
+#[test]
+fn every_webhook_type_fixture() {
+    for (app, name, kind, key, title) in WEBHOOK_TYPES {
+        let ev = one(*app, name);
+        assert_eq!(ev.kind, *kind, "{name}");
+        let key_tail = ev.dedup_key.strip_prefix(&format!("{SRC}:{}:", app.slug())).unwrap_or_default();
+        assert!(glob(key, key_tail), "{name}: key {} !~ {key}", ev.dedup_key);
+        assert!(glob(title, &ev.title), "{name}: title {:?} !~ {title}", ev.title);
+    }
+    // Comments on one issue are distinct events; reports and resolutions are not repeated.
+    let c1 = one(AppKind::Ombi, "ombi_issue_comment");
+    assert_ne!(c1.dedup_key, one(AppKind::Ombi, "ombi_issue").dedup_key);
+    let d = one(AppKind::Sonarr, "sonarr_episode_file_delete");
+    assert_eq!((field(&d, "reason"), d.summary.as_str()), (&serde_json::json!("upgrade"), "File deleted (upgrade)"));
+    assert_eq!(field(&one(AppKind::Sonarr, "sonarr_import_complete"), "file_count"), 2);
+    let added = one(AppKind::Sonarr, "sonarr_series_add");
+    assert!(!added.fields.contains_key("episode"), "series events drop episode fields");
+}
+
+#[test]
+fn flavor_specific_types_are_ignored_elsewhere() {
+    for (app, name) in [
+        (AppKind::Radarr, "sonarr_series_add"),
+        (AppKind::Radarr, "lidarr_retag"),
+        (AppKind::Sonarr, "radarr_movie_added"),
+        (AppKind::Lidarr, "sonarr_episode_file_delete"),
+        (AppKind::Prowlarr, "radarr_rename"),
+        (AppKind::Prowlarr, "lidarr_artist_delete"),
+        (AppKind::Lidarr, "radarr_manual_interaction"),
+    ] {
+        let evs = parse_webhook(app, SRC, &fixture(name)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(evs.is_empty(), "{app:?} must ignore {name}");
+    }
+}
+
+/// Type strings in the arms of a parser's `match <var> {` block.
+fn accepted_types(file: &str, opener: &str) -> Vec<String> {
+    let path = format!("{}/src/{file}", env!("CARGO_MANIFEST_DIR"));
+    let src = std::fs::read_to_string(&path).expect("source");
+    let start = src.find(opener).unwrap_or_else(|| panic!("{opener} not in {file}"));
+    let body = &src[start..];
+    let end = body.find("_ => return Ok(Vec::new())").expect("catch-all arm");
+    let mut out = Vec::new();
+    let arm = |l: &&str| l.starts_with('"') && (l.contains("=>") || l.trim_end().ends_with('"'));
+    for line in body[..end].lines().map(str::trim_start).filter(arm) {
+        let pattern = line.split("=>").next().unwrap_or_default().split(" if ").next().unwrap_or_default();
+        out.extend(pattern.split('|').map(|p| p.trim().trim_matches('"').to_owned()).filter(|p| !p.is_empty()));
+    }
+    out
+}
+
+#[test]
+fn every_accepted_webhook_type_has_a_fixture() {
+    let type_of = |name: &str, key: &str| {
+        let v: serde_json::Value = serde_json::from_slice(&fixture(name)).expect("json");
+        v[key].as_str().map(str::to_owned).unwrap_or_default()
+    };
+    for (file, opener, key, apps) in [
+        (
+            "servarr/common.rs",
+            "let ev = match et {",
+            "eventType",
+            &[AppKind::Sonarr, AppKind::Radarr, AppKind::Lidarr, AppKind::Prowlarr][..],
+        ),
+        ("seerr.rs", "let kind = match nt {", "notification_type", &[AppKind::Seerr][..]),
+        ("ombi.rs", "let kind = match nt {", "notificationType", &[AppKind::Ombi][..]),
+    ] {
+        let accepted = accepted_types(file, opener);
+        assert!(accepted.len() >= 8, "{file}: parsed {accepted:?}");
+        let covered: Vec<String> =
+            WEBHOOK_TYPES.iter().filter(|(a, ..)| apps.contains(a)).map(|(_, n, ..)| type_of(n, key)).collect();
+        for t in &accepted {
+            assert!(covered.contains(t), "{file}: webhook type {t} has no fixture in WEBHOOK_TYPES");
+        }
+    }
+}

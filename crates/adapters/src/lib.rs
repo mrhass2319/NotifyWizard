@@ -14,6 +14,7 @@ mod event;
 mod health;
 pub mod http;
 mod jdownloader;
+mod metadata;
 mod newsletter;
 pub mod ntfy;
 mod ombi;
@@ -32,6 +33,8 @@ use secrecy::SecretString;
 use shared_types::{AppKind, Capabilities, EventKind, NormalizedEvent, Origin, PollState, Severity, SourceStatus};
 
 pub use event::RECENT_KEYS_MAX;
+pub use health::SYNTH_PREFIX;
+pub use metadata::enrich;
 pub use ntfy::{from_ntfy, NtfyMessage};
 
 #[derive(Debug, thiserror::Error)]
@@ -163,8 +166,14 @@ pub fn capabilities(app: AppKind) -> Capabilities {
         AppKind::Questarr => vec![MediaAdded, Grab, Imported, DownloadFailed, ImportFailed, RequestAvailable, Test],
         AppKind::Custom => Vec::new(),
     };
-    if app.is_core() {
-        events.extend(HEALTH);
+    // Health transitions (reachability, auth, app health, updates) are tracked by the
+    // connector for every polled app.
+    if has_poll(app) {
+        for k in HEALTH {
+            if !events.contains(&k) {
+                events.push(k);
+            }
+        }
     }
     if has_ntfy_ingest(app) {
         events.push(Generic);
@@ -254,6 +263,22 @@ pub async fn health(
     spec: &SourceSpec,
 ) -> Result<Vec<shared_types::HealthCheck>, AdapterError> {
     health::collect(&http::Api { client, spec }).await
+}
+
+/// Collect cached lookup metadata (read-only; optional endpoints fall back to empty).
+pub async fn metadata(
+    client: &reqwest::Client,
+    spec: &SourceSpec,
+) -> Result<shared_types::SourceMetadata, AdapterError> {
+    metadata::collect(&http::Api { client, spec }).await
+}
+
+/// True when the app's own health list is already turned into
+/// `HealthIssue`/`HealthRestored` events by polling (Servarr family, Bazarr), so
+/// a health tracker must not notify the same item again. Items NotifyWizard
+/// derives itself (prefixed [`SYNTH_PREFIX`]) are never covered by polling.
+pub fn health_evented_by_poll(app: AppKind, check_source: &str) -> bool {
+    (servarr::profile(app).is_some() || app == AppKind::Bazarr) && !check_source.starts_with(SYNTH_PREFIX)
 }
 
 pub struct PollResult {

@@ -107,6 +107,41 @@ pub struct RuleExt {
     pub throttle: Option<Throttle>,
     /// Evaluation order: lower values are evaluated first (ties sorted by name).
     pub order: i32,
+    /// Event field filters (e.g. tags, quality profile, category); all must match.
+    pub field_filters: Vec<FieldFilter>,
+}
+
+/// Matches when the event field (string or list) equals any value, case-insensitively.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FieldFilter {
+    pub field: String,
+    pub values: Vec<String>,
+}
+
+pub const MAX_FIELD_FILTERS: usize = 12;
+pub const MAX_FILTER_VALUES: usize = 50;
+
+/// Fields rule filters may test: metadata-backed fields plus the health category.
+pub fn filter_fields() -> impl Iterator<Item = (&'static str, &'static str)> {
+    shared_types::SourceMetadata::FILTER_FIELDS.iter().copied().chain([("health_category", "Health category")])
+}
+
+pub fn filter_field_label(field: &str) -> Option<&'static str> {
+    filter_fields().find(|(f, _)| *f == field).map(|(_, l)| l)
+}
+
+impl FieldFilter {
+    pub fn matches(&self, ev: &NormalizedEvent) -> bool {
+        let Some(v) = ev.fields.get(&self.field) else { return false };
+        let hit = |s: &str| self.values.iter().any(|w| w.eq_ignore_ascii_case(s.trim()));
+        match v {
+            serde_json::Value::String(s) => hit(s),
+            serde_json::Value::Array(a) => a.iter().any(|x| x.as_str().is_some_and(hit)),
+            serde_json::Value::Number(n) => hit(&n.to_string()),
+            _ => false,
+        }
+    }
 }
 
 /// Normalize a user-supplied keyword list: trimmed, lowercased, deduplicated, bounded.
@@ -144,6 +179,12 @@ fn text_contains(ev: &NormalizedEvent, kw: &str) -> bool {
     ev.title.to_lowercase().contains(kw) || ev.summary.to_lowercase().contains(kw)
 }
 
+/// NotifyWizard-generated status transitions (connector/source/destination health)
+/// are opt-in: catch-all rules ("any event type") don't receive them.
+pub fn is_status_transition(ev: &NormalizedEvent) -> bool {
+    ev.fields.contains_key("health_category")
+}
+
 /// Evaluate each condition of `rule` against `ev` at time `now`.
 pub fn explain(rule: &Rule, ev: &NormalizedEvent, now: DateTime<Utc>) -> Vec<Check> {
     let mut out = Vec::new();
@@ -173,6 +214,13 @@ pub fn explain(rule: &Rule, ev: &NormalizedEvent, now: DateTime<Utc>) -> Vec<Che
                 if ok { "is one of" } else { "is not" },
                 or_list(&names)
             ),
+        });
+    }
+    if rule.kinds.is_empty() && is_status_transition(ev) {
+        out.push(Check {
+            label: "Event",
+            passed: false,
+            detail: "Status notifications (health category set) only match rules that select their event types.".into(),
         });
     }
     if !rule.kinds.is_empty() {
@@ -227,6 +275,15 @@ pub fn explain(rule: &Rule, ev: &NormalizedEvent, now: DateTime<Utc>) -> Vec<Che
                 Some(k) => format!("Title/summary contains excluded keyword \"{k}\"."),
                 None => "No excluded keyword found.".into(),
             },
+        });
+    }
+    for f in x.field_filters.iter().filter(|f| !f.values.is_empty()) {
+        let ok = f.matches(ev);
+        let label = filter_field_label(&f.field).unwrap_or("Field");
+        out.push(Check {
+            label: "Field",
+            passed: ok,
+            detail: format!("{label} {} {}.", if ok { "is one of" } else { "is not" }, or_list(&f.values)),
         });
     }
     if let Some(q) = &x.quiet_hours {
@@ -367,6 +424,10 @@ pub fn describe(rule: &Rule, source_name: impl Fn(&str) -> String, dest_name: im
         let q: Vec<String> = x.exclude.iter().map(|k| format!("\"{k}\"")).collect();
         s.push_str(&format!(" but not {}", or_list(&q)));
     }
+    for f in x.field_filters.iter().filter(|f| !f.values.is_empty()) {
+        let label = filter_field_label(&f.field).unwrap_or("field").to_lowercase();
+        s.push_str(&format!(" where {label} is {}", or_list(&f.values)));
+    }
     if let Some(q) = &x.quiet_hours {
         if q.start_min != q.end_min {
             s.push_str(&format!(
@@ -490,7 +551,12 @@ mod tests {
         Destination {
             id: id.into(),
             name: id.into(),
-            kind: DestinationKind::Resend { from: "a@b.c".into(), to: vec![], reply_to: None },
+            kind: DestinationKind::Resend {
+                from: "a@b.c".into(),
+                to: vec![],
+                reply_to: None,
+                recipients: Default::default(),
+            },
             allow_sensitive: false,
             allow_remote_images: false,
             enabled,
@@ -544,6 +610,34 @@ mod tests {
         b.ext.order = -1;
         let p = plan(&[a, b], &[dest("d1", true)], &e);
         assert_eq!(p["d1"].0, "b");
+    }
+
+    #[test]
+    fn field_filters_and_status_transition_opt_in() {
+        let mut e = ev(AppKind::Sonarr, EventKind::Imported, Severity::Success);
+        e.fields.insert("tags".into(), serde_json::json!(["Anime", "4k"]));
+        e.fields.insert("quality_profile".into(), serde_json::json!("HD-1080p"));
+        let mut r = rule("r", &["d"]);
+        r.ext.field_filters = vec![FieldFilter { field: "tags".into(), values: vec!["anime".into()] }];
+        assert!(rule_matches(&r, &e));
+        r.ext.field_filters.push(FieldFilter { field: "quality_profile".into(), values: vec!["UHD".into()] });
+        assert!(!rule_matches(&r, &e));
+        r.ext.field_filters[1].values.push("hd-1080p".into());
+        assert!(rule_matches(&r, &e));
+        r.ext.field_filters.push(FieldFilter { field: "genres".into(), values: vec!["Drama".into()] });
+        assert!(!rule_matches(&r, &e), "missing field never matches");
+        assert!(describe(&r, |s| s.into(), |d| d.into()).contains("where tags is anime"));
+
+        let mut h = ev(AppKind::Sonarr, EventKind::HealthIssue, Severity::Failure);
+        assert!(rule_matches(&rule("r", &["d"]), &h), "native app health still reaches catch-all rules");
+        h.fields.insert("health_category".into(), serde_json::json!("source_unreachable"));
+        assert!(!rule_matches(&rule("r", &["d"]), &h));
+        let mut r = rule("r", &["d"]);
+        r.kinds = vec![EventKind::HealthIssue];
+        assert!(rule_matches(&r, &h));
+        r.ext.field_filters =
+            vec![FieldFilter { field: "health_category".into(), values: vec!["connector_offline".into()] }];
+        assert!(!rule_matches(&r, &h));
     }
 
     #[test]

@@ -25,11 +25,11 @@
     <label for="resend_api_key">API key {% if s.has_resend_key %}<span class="badge badge-ok">set</span>{% else %}<span class="badge badge-muted">not set</span>{% endif %}</label>
     <input id="resend_api_key" name="resend_api_key" type="password" autocomplete="off" maxlength="256" placeholder="{{ '(unchanged — leave blank to keep)' if s.has_resend_key else 're_…' }}">
     {% if s.has_resend_key %}<label><input type="checkbox" name="clear_resend_key" value="1"> Remove the stored API key</label>{% endif %}
-    <p class="help">Use a sending-only key. Stored encrypted; never displayed.</p>
+    <p class="help">Stored encrypted; never displayed. A full-access key lets NotifyWizard list your senders, segments and topics, check domains and register the webhook (<a href="/resend">Resend account</a>); a sending-only key works too, with values entered manually.</p>
     <label for="resend_webhook_secret">Webhook signing secret {% if s.has_webhook_secret %}<span class="badge badge-ok">set</span>{% else %}<span class="badge badge-muted">not set</span>{% endif %}</label>
     <input id="resend_webhook_secret" name="resend_webhook_secret" type="password" autocomplete="off" maxlength="256" placeholder="{{ '(unchanged — leave blank to keep)' if s.has_webhook_secret else 'whsec_…' }}">
     {% if s.has_webhook_secret %}<label><input type="checkbox" name="clear_webhook_secret" value="1"> Remove the stored webhook secret</label>{% endif %}
-    <p class="help">In Resend → Webhooks, add endpoint <code class="break">{{ webhook_url }}</code> with events delivered, bounced, failed, complained, suppressed and delivery delayed.</p>
+    <p class="help">Use <a href="/resend">Register webhook</a> on the Resend account page (full-access key), or in Resend → Webhooks add endpoint <code class="break">{{ webhook_url }}</code> with events delivered, bounced, failed, complained, suppressed and delivery delayed and paste its secret here.</p>
   </section>
 
   <section class="card stack">
@@ -41,6 +41,29 @@
     <p class="help">One host (optionally with :port) per line, e.g. your self-hosted ntfy or Gotify.</p>
   </section>
   <div class="actions"><button type="submit" class="btn btn-primary">Save settings</button></div>
+</form>
+<form method="post" action="/settings/health" class="stack" id="health-notify">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <section class="card stack">
+    <h2>Health notifications</h2>
+    <label><input type="checkbox" name="health_enabled" value="1"{% if health.enabled %} checked{% endif %}> Send health notifications</label>
+    <p class="help">Notifies once when something breaks and once when it recovers (after repeated failures, not on every check). This manages a rule named “Health notifications”; you can also select the health event types in your own rules.</p>
+    <fieldset>
+      <legend>Notify about</legend>
+      {% for c in health.categories %}
+      <label><input type="checkbox" name="health_category" value="{{ c.slug }}"{% if c.checked %} checked{% endif %}> {{ c.label }}</label>
+      {% endfor %}
+    </fieldset>
+    <fieldset>
+      <legend>Send to</legend>
+      {% for d in health.destinations %}
+      <label><input type="checkbox" name="health_destination" value="{{ d.id }}"{% if d.checked %} checked{% endif %}> {{ d.name }}{% if not d.enabled %} <span class="badge badge-muted">disabled</span>{% endif %}</label>
+      {% else %}
+      <p class="help">Add a destination first.</p>
+      {% endfor %}
+    </fieldset>
+  </section>
+  <div class="actions"><button type="submit" class="btn btn-primary">Save health notifications</button></div>
 </form>
 {% if tls_ca_pem %}
 <section class="card stack">

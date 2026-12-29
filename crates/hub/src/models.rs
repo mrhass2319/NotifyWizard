@@ -228,10 +228,43 @@ pub enum DestinationKind {
     },
     Resend {
         from: String,
+        /// Manual recipients (used when `recipients` is `Manual`).
         to: Vec<String>,
         #[serde(default)]
         reply_to: Option<String>,
+        #[serde(default)]
+        recipients: ResendRecipients,
     },
+}
+
+/// Who a Resend destination emails.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum ResendRecipients {
+    /// The destination's own `to` list (one email, all recipients visible).
+    #[default]
+    Manual,
+    /// An app-defined [`RecipientList`]; one email per recipient (batch API).
+    List { list_id: String },
+    /// Subscribed contacts of a Resend segment (minus suppressions); one
+    /// email per recipient (batch API), optionally scoped to a topic.
+    Segment {
+        segment_id: String,
+        #[serde(default)]
+        topic_id: Option<String>,
+    },
+}
+
+pub const MAX_RECIPIENT_LIST_SIZE: usize = 1000;
+
+/// App-defined email recipient list (stored encrypted like other records).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RecipientList {
+    pub id: String,
+    pub name: String,
+    pub emails: Vec<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
 }
 
 impl DestinationKind {
@@ -269,6 +302,30 @@ pub struct Settings {
     pub allow_private_targets: bool,
     #[serde(default = "default_quota")]
     pub send_quota_per_hour: u32,
+    /// Opt-in status notifications (see `crate::health`).
+    #[serde(default)]
+    pub health_notify: HealthNotify,
+}
+
+/// "Send health notifications": a managed rule routing status transitions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HealthNotify {
+    pub enabled: bool,
+    /// `shared_types::health_category` slugs to notify about.
+    pub categories: Vec<String>,
+    pub destination_ids: Vec<String>,
+}
+
+impl Default for HealthNotify {
+    fn default() -> Self {
+        use shared_types::health_category as hc;
+        Self {
+            enabled: false,
+            categories: vec![hc::CONNECTOR_OFFLINE.into(), hc::SOURCE_UNREACHABLE.into()],
+            destination_ids: Vec::new(),
+        }
+    }
 }
 
 fn default_quota() -> u32 {
@@ -284,6 +341,7 @@ impl Default for Settings {
             approved_hosts: Vec::new(),
             allow_private_targets: false,
             send_quota_per_hour: DEFAULT_QUOTA,
+            health_notify: HealthNotify::default(),
         }
     }
 }
