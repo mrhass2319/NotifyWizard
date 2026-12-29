@@ -57,7 +57,7 @@ No. Storage is local, and each data directory holds an exclusive process lock. R
 <details>
 <summary><strong>Which apps are supported?</strong></summary>
 
-Sonarr, Radarr, Lidarr, Prowlarr, Whisparr, Seerr/Overseerr/Jellyseerr, Ombi, Unpackerr, Bazarr, Recyclarr, Audiobookshelf, Shelfmark and BookOrbit. See the capability table in [Connecting Apps](Connecting-Apps#supported-applications).
+Sonarr, Radarr, Lidarr, Prowlarr, Whisparr, Seerr/Overseerr/Jellyseerr, Ombi, Unpackerr, Bazarr, Recyclarr, Audiobookshelf, Shelfmark and BookOrbit. Since v0.2.0 also qBittorrent, Soulseek (slskd), JDownloader 2 and Questarr. Any other app that can send Apprise or ntfy notifications can use an **Other app (Apprise / ntfy)** source. See the capability table in [Connecting Apps](Connecting-Apps#supported-applications).
 </details>
 
 <details>
@@ -70,6 +70,24 @@ Readarr has been archived upstream. For books, Audiobookshelf, Shelfmark and Boo
 <summary><strong>Can I send attachments or images?</strong></summary>
 
 Not yet. `apprise-rs` does not support attachments, and Apprise pushes that include `attach` are delivered without them.
+</details>
+
+<details>
+<summary><strong>Can apps that only support ntfy send to NotifyWizard?</strong></summary>
+
+Yes. Since v0.2.0 the connector accepts ntfy publishes on `/ntfy/<topic>`. Point the app's ntfy server at `http://<connector>:8090/ntfy` and use the source's ingest key as the access token. See [ntfy-compatible Ingest](ntfy-Ingest).
+</details>
+
+<details>
+<summary><strong>Can NotifyWizard send a weekly "what's new" email?</strong></summary>
+
+Yes: see [Newsletters](Newsletters). It reads Sonarr, Radarr, Lidarr, Audiobookshelf, BookOrbit and Shelfmark and sends a digest on a daily, weekly or monthly schedule, to any destination or as a Resend broadcast.
+</details>
+
+<details>
+<summary><strong>How do I find the right Apprise URL for a service?</strong></summary>
+
+Use the [URL builder](URL-Builder): pick the service, fill in the form, and create the destination directly.
 </details>
 
 <details>

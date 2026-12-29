@@ -121,6 +121,9 @@ pub struct SecretFlags {
     pub api_key: bool,
     pub webhook: bool,
     pub ingest: bool,
+    /// Login username/password (qBittorrent, JDownloader).
+    #[serde(default)]
+    pub login: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -134,6 +137,9 @@ pub struct Source {
     pub webhook_enabled: bool,
     pub poll_enabled: bool,
     pub apprise_ingest_enabled: bool,
+    /// Accept ntfy-compatible publishes on the connector.
+    #[serde(default)]
+    pub ntfy_ingest_enabled: bool,
     pub poll_interval_secs: u64,
     #[serde(default)]
     pub tls_insecure: bool,
@@ -161,10 +167,48 @@ impl Source {
             apprise_ingest_enabled: self.apprise_ingest_enabled,
             poll_interval_secs: self.poll_interval_secs,
             tls_insecure: self.tls_insecure,
+            ntfy_ingest_enabled: self.ntfy_ingest_enabled,
             sealed_secrets: self.sealed_secrets.clone(),
             revision: self.revision,
         }
     }
+}
+
+/// Aggregated health of a source for badges (`level`: `ok` | `warn` | `error` | `unknown`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HealthSummary {
+    pub level: &'static str,
+    /// Number of non-ok health checks (plus 1 if unreachable / last error).
+    pub count: usize,
+    /// Short human label, e.g. "2 warnings".
+    pub label: String,
+}
+
+/// Summarize `Source.status` (reachability, last error and health checks).
+pub fn source_health_summary(s: &Source) -> HealthSummary {
+    use shared_types::HealthLevel;
+    let Some(st) = s.status.as_ref() else {
+        return HealthSummary { level: "unknown", count: 0, label: "no report yet".into() };
+    };
+    let errors = st.health.iter().filter(|h| h.level == HealthLevel::Error).count();
+    let warnings = st.health.iter().filter(|h| h.level == HealthLevel::Warning).count();
+    let notices = st.health.iter().filter(|h| h.level == HealthLevel::Notice).count();
+    if !st.reachable {
+        return HealthSummary { level: "error", count: errors + 1, label: "unreachable".into() };
+    }
+    let plural = |n: usize, w: &str| if n == 1 { format!("1 {w}") } else { format!("{n} {w}s") };
+    if errors > 0 {
+        return HealthSummary { level: "error", count: errors, label: plural(errors, "error") };
+    }
+    if warnings > 0 || st.last_error.is_some() {
+        let n = warnings.max(1);
+        let label = if warnings > 0 { plural(warnings, "warning") } else { "degraded".into() };
+        return HealthSummary { level: "warn", count: n, label };
+    }
+    if notices > 0 {
+        return HealthSummary { level: "ok", count: notices, label: plural(notices, "notice") };
+    }
+    HealthSummary { level: "ok", count: 0, label: "healthy".into() }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -261,6 +305,8 @@ pub struct Rule {
     pub destination_ids: Vec<String>,
     #[serde(default)]
     pub template: TemplateRef,
+    #[serde(default)]
+    pub ext: crate::routing::RuleExt,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

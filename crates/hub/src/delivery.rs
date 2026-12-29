@@ -320,8 +320,13 @@ pub async fn process_entry(ctx: &DeliveryCtx, delivery_id: &str, entry: &OutboxE
         .await?
         .map(|s| s.name)
         .unwrap_or_else(|| stored.event.app.display_name().to_owned());
-    let set = template_set(repo, &ws, &claimed.template, &stored.event).await;
-    let rendered = match render_for(&settings, &dest, &set, &stored.event, &source_name) {
+    let rendered = if stored.event.origin == shared_types::Origin::Newsletter {
+        crate::newsletter::rendered_for_event(repo, &ws, &stored.event, dest.allow_remote_images).await
+    } else {
+        let set = template_set(repo, &ws, &claimed.template, &stored.event).await;
+        render_for(&settings, &dest, &set, &stored.event, &source_name)
+    };
+    let rendered = match rendered {
         Ok(r) => r,
         Err(e) => return dead(ctx, &ws, claimed, &e).await,
     };

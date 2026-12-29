@@ -2,58 +2,122 @@
 {% block title %}Dashboard{% endblock %}
 {% block content %}
 {% import "macros.html" as m %}
-<div class="page-head">
-  <h1>Dashboard</h1>
-  <p class="muted">Health of your connected applications and notification delivery over the last 24 hours.</p>
-</div>
-
-<section class="stats" aria-label="Delivery statistics (24 h)">
-  <div class="stat card"><span class="stat-value">{{ stats.accepted }}</span><span class="stat-label">Accepted / delivered</span></div>
-  <div class="stat card"><span class="stat-value">{{ stats.pending }}</span><span class="stat-label">Pending</span></div>
-  <div class="stat card stat-bad"><span class="stat-value">{{ stats.failed }}</span><span class="stat-label">Failed</span></div>
-  <div class="stat card stat-bad"><span class="stat-value">{{ stats.dead }}</span><span class="stat-label">Dead</span></div>
-  <div class="stat card stat-warn"><span class="stat-value">{{ stats.unknown }}</span><span class="stat-label">Unknown</span></div>
+<section class="hero" aria-labelledby="hero-title">
+  <p class="eyebrow">{{ ws.name }}</p>
+  <h1 id="hero-title">Welcome back{% if user.name %}, {{ user.name }}{% endif %}</h1>
+  <p class="subtitle">Your apps, notifications and deliveries over the last 24 hours.</p>
+  <div class="actions">
+    {% if can_operate %}
+    <a class="btn btn-primary" href="/connections/sources/new">{{ m.icon("plus") }}Add source</a>
+    <a class="btn" href="/rules/new">{{ m.icon("rules") }}New rule</a>
+    {% endif %}
+    <a class="btn btn-ghost" href="/deliveries">{{ m.icon("deliveries") }}View deliveries</a>
+  </div>
 </section>
 
-<h2>Sources</h2>
-{% if sources %}
-<div class="cards">
-  {% for s in sources %}
-  <article class="card source-card">
-    <header class="card-head">
-      <h3><a href="/connections/sources/{{ s.id }}">{{ s.name }}</a></h3>
-      {{ m.badge(s.health) }}
-    </header>
-    <p class="muted small">{{ s.app }}{% if s.version %} · v{{ s.version }}{% endif %}</p>
-    <p class="small">Last OK: {{ s.last_ok|dt if s.last_ok else "never" }}</p>
-    {% if s.last_error %}<p class="small error-text">{{ s.last_error }}</p>{% endif %}
-  </article>
-  {% endfor %}
-</div>
-{% else %}
-{{ m.empty("No sources yet", "Connect Sonarr, Radarr and friends through a connector to start receiving events.", "/connections", "Go to Connections") }}
-{% endif %}
-<p class="muted small">{{ connectors_count }} active connector(s).</p>
+<section class="stats" aria-label="Last 24 hours">
+  <div class="stat stat-accent"><span class="stat-icon">{{ m.icon("bolt") }}</span><span class="stat-value">{{ stats.events }}</span><span class="stat-label">Events (24 h)</span></div>
+  <div class="stat stat-ok"><span class="stat-icon">{{ m.icon("check") }}</span><span class="stat-value">{{ stats.sent }}</span><span class="stat-label">Deliveries sent</span></div>
+  <div class="stat {{ 'stat-bad' if stats.failed else '' }}"><span class="stat-icon">{{ m.icon("alert") }}</span><span class="stat-value">{{ stats.failed }}</span><span class="stat-label">Failed{% if stats.pending %} · {{ stats.pending }} pending{% endif %}</span></div>
+  <div class="stat"><span class="stat-icon">{{ m.icon("connections") }}</span><span class="stat-value">{{ stats.sources }}</span><span class="stat-label">Active sources{% if stats.sources_total != stats.sources %} of {{ stats.sources_total }}{% endif %}</span></div>
+  <div class="stat {{ 'stat-warn' if stats.connectors and stats.online < stats.connectors else '' }}"><span class="stat-icon">{{ m.icon("server") }}</span><span class="stat-value">{{ stats.online }}/{{ stats.connectors }}</span><span class="stat-label">Connectors online</span></div>
+</section>
 
-<h2>Recent events</h2>
-{% if events %}
-<div class="table-wrap">
-<table>
-  <thead><tr><th scope="col">Received</th><th scope="col">App</th><th scope="col">Event</th><th scope="col">Severity</th><th scope="col">Title</th></tr></thead>
-  <tbody>
-  {% for e in events %}
-  <tr>
-    <td class="nowrap">{{ e.received_at|dt }}</td>
-    <td>{{ e.app }}</td>
-    <td>{{ e.kind }}</td>
-    <td>{{ m.badge(e.severity) }}</td>
-    <td>{{ e.title }}{% if e.summary %}<br><span class="muted small">{{ e.summary }}</span>{% endif %}</td>
-  </tr>
+{% if show_onboarding %}
+<section class="card card-accent" aria-labelledby="onb-title">
+  <div class="card-header"><h2 id="onb-title">Get started</h2><span class="badge badge-accent badge-plain">{{ onboarding_done }} of {{ onboarding_total }} done</span></div>
+  <ol class="steps checklist">
+    {% for s in onboarding %}
+    <li class="{{ 'done' if s.done else '' }}">
+      <span class="step-body"><span class="step-title">{{ s.title }}</span><span class="muted small">{{ s.text }}</span></span>
+      {% if s.done %}<span class="sr-only">Done</span>{% else %}<a class="btn btn-small" href="{{ s.href }}">Start</a>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+
+<div class="section-title"><h2>Your apps</h2>{% if tiles %}<a class="btn btn-small btn-ghost" href="/connections">Manage</a>{% endif %}</div>
+{% if tiles %}
+<div class="card-grid">
+  {% for s in tiles %}
+  <a class="card app-tile tile-{{ s.slug }}" href="/connections/sources/{{ s.id }}">
+    <span class="app-tile-head">
+      {{ m.app_icon(s.slug, "app-icon app-icon-lg") }}
+      <span><span class="app-tile-name">{{ s.name }}</span><br><span class="app-tile-meta">{{ s.app }}{% if s.version %} · v{{ s.version }}{% endif %}</span></span>
+    </span>
+    <span class="actions">{{ m.badge(s.health, s.health_label) }}<span class="muted small">Last OK: {{ s.last_ok|dt if s.last_ok else "never" }}</span></span>
+  </a>
   {% endfor %}
-  </tbody>
-</table>
 </div>
 {% else %}
-{{ m.empty("No events yet", "Events appear here as soon as a connector reports them.") }}
+{{ m.empty("No apps connected yet", "Connect Sonarr, Radarr, qBittorrent and friends through a connector to start receiving events.", "/connections", "Go to Connections", "connections") }}
 {% endif %}
+
+<div class="grid-2 wide-left">
+  <section class="card" aria-labelledby="act-title">
+    <div class="card-header"><h2 id="act-title">Recent activity</h2><a class="btn btn-small btn-ghost" href="/deliveries">All deliveries</a></div>
+    {% if events %}
+    <ul class="feed">
+      {% for e in events %}
+      <li>
+        {{ m.app_icon(e.slug) }}
+        <span class="feed-body">
+          <span class="feed-title">{{ e.title }}</span><br>
+          <span class="feed-meta">{{ e.kind }} · {{ e.source or e.app }} · {{ e.received_at|dt }}</span>
+        </span>
+        {{ m.badge(e.severity) }}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    {{ m.empty("No events yet", "Events appear here as soon as a connector reports them.", none, none, "bolt") }}
+    {% endif %}
+  </section>
+
+  <div>
+    <section class="card" aria-labelledby="del-title">
+      <h2 id="del-title">Latest deliveries</h2>
+      {% if deliveries %}
+      <ul class="feed">
+        {% for d in deliveries %}
+        <li>
+          {% if d.slug %}{{ m.app_icon(d.slug, "app-icon app-icon-sm") }}{% endif %}
+          <span class="feed-body">
+            <a class="feed-title" href="/deliveries/{{ d.day }}/{{ d.id }}">{{ d.title or "Event" }}</a><br>
+            <span class="feed-meta">→ {{ d.destination }} · {{ d.at|dt }}</span>
+          </span>
+          {{ m.badge(d.status) }}
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted small">No deliveries in the last 24 hours.</p>
+      {% endif %}
+    </section>
+
+    <section class="card" aria-labelledby="nl-title">
+      <div class="card-header"><h2 id="nl-title">Upcoming newsletters</h2><a class="btn btn-small btn-ghost" href="/newsletters">Manage</a></div>
+      {% if upcoming %}
+      <ul class="feed">
+        {% for n in upcoming %}
+        <li>{{ m.icon("newsletters") }}<span class="feed-body"><a class="feed-title" href="/newsletters/{{ n.id }}">{{ n.name }}</a><br><span class="feed-meta">{{ n.next|dt }}</span></span></li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted small">{% if has_newsletters %}No newsletter is scheduled.{% else %}Send a weekly digest of new movies, episodes and books.{% endif %}</p>
+      {% endif %}
+    </section>
+
+    <section class="card" aria-labelledby="qa-title">
+      <h2 id="qa-title">Quick actions</h2>
+      <div class="quick-actions">
+        <a class="btn" href="/destinations/new">{{ m.icon("destinations") }}Add destination</a>
+        <a class="btn" href="/url-builder">{{ m.icon("url_builder") }}URL builder</a>
+        <a class="btn" href="/templates">{{ m.icon("templates") }}Templates</a>
+        <a class="btn" href="/newsletters">{{ m.icon("newsletters") }}Newsletters</a>
+      </div>
+    </section>
+  </div>
+</div>
 {% endblock %}

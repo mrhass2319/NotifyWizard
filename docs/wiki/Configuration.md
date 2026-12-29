@@ -7,6 +7,9 @@ The **hub** is configured entirely through environment variables. The **connecto
 
 Boolean variables accept `1`/`true`/`yes`/`on` and `0`/`false`/`no`/`off` (case-insensitive).
 
+> [!NOTE]
+> **v0.2.0** adds no environment variables and no `connector.toml` keys. Newsletters, the URL builder, health checks and the ntfy ingest need no extra configuration. Their settings live in the UI and are stored in the encrypted store, and new source settings (app login, ntfy ingest, newsletter jobs) reach the connector through its normal sync.
+
 ## Hub environment variables
 
 ### Core
@@ -144,6 +147,8 @@ Sources (URLs, API keys, webhook credentials) are **not** configured here. They 
 ## Workspace settings (UI)
 
 Some settings live in the encrypted store and are edited under **Settings** by a workspace admin:
+
+![Settings page with brand, send quota, Resend email, self-hosted targets and the HTTPS certificate authority](images/15-settings.png)
 
 | Setting | Default | Notes |
 |---|---|---|

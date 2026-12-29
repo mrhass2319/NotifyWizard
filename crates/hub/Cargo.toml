@@ -35,6 +35,7 @@ serde_urlencoded.workspace = true
 thiserror.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
 uuid.workspace = true
 url.workspace = true
 reqwest.workspace = true

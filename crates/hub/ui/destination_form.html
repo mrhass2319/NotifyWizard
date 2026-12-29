@@ -2,16 +2,20 @@
 {% block title %}{{ dest.name if dest.id else "Add destination" }}{% endblock %}
 {% block content %}
 {% import "macros.html" as m %}
-<div class="page-head">
-  <p><a href="/destinations">← Destinations</a></p>
-  <h1>{{ ("Edit " ~ dest.name) if dest.id else ("Add email destination" if dest.kind == "resend" else "Add Apprise destination") }}</h1>
+<div class="page-header">
+  <div>
+    {{ m.back("/destinations", "Destinations") }}
+    <h1>{{ ("Edit " ~ dest.name) if dest.id else ("Add email destination" if dest.kind == "resend" else "Add Apprise destination") }}</h1>
+    <p class="subtitle">{{ "Email delivered through your Resend account." if dest.kind == "resend" else "Any of the 100+ services supported by Apprise." }}</p>
+  </div>
+  {% if dest.kind != "resend" %}<div class="actions"><a class="btn btn-ghost" href="/url-builder">{{ m.icon("url_builder") }}Build a URL</a></div>{% endif %}
 </div>
 {% if error %}<div class="flash flash-error" role="alert">{{ error }}</div>{% endif %}
-<div class="grid-2">
+<div class="grid-2 wide-left">
 <form method="post" action="{{ '/destinations/' ~ dest.id if dest.id else '/destinations' }}" class="card stack">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
   <input type="hidden" name="kind" value="{{ dest.kind }}">
-  <fieldset {% if not can_operate %}disabled{% endif %}>
+  <fieldset class="plain-fieldset"{% if not can_operate %} disabled{% endif %}>
   <legend class="sr-only">Destination settings</legend>
   <label for="name">Name</label>
   <input id="name" name="name" required maxlength="100" value="{{ dest.name }}" placeholder="e.g. Family Discord">

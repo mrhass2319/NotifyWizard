@@ -14,31 +14,31 @@ use crate::repo::{self, Repo, WorkspaceId};
 use crate::state::AppState;
 use crate::util;
 
-const ORIGIN: &str = "https://hub.test";
+pub(crate) const ORIGIN: &str = "https://hub.test";
 
-struct Fx {
-    state: AppState,
-    app: Router,
+pub(crate) struct Fx {
+    pub(crate) state: AppState,
+    pub(crate) app: Router,
 }
 
-struct UserFx {
-    ws: WorkspaceId,
-    cookie: String,
-    csrf: String,
+pub(crate) struct UserFx {
+    pub(crate) ws: WorkspaceId,
+    pub(crate) cookie: String,
+    pub(crate) csrf: String,
 }
 
-fn fx() -> Fx {
+pub(crate) fn fx() -> Fx {
     fx_with(Repo::in_memory())
 }
 
-fn fx_with(repo: Repo) -> Fx {
+pub(crate) fn fx_with(repo: Repo) -> Fx {
     let state = AppState::new(Config::for_tests(), repo, PasswordCfg::TESTING, None).expect("state");
     let app = super::router(state.clone());
     Fx { state, app }
 }
 
 impl Fx {
-    async fn workspace(&self, name: &str) -> WorkspaceId {
+    pub(crate) async fn workspace(&self, name: &str) -> WorkspaceId {
         let id = util::new_id();
         let w = Workspace { id: id.clone(), name: name.into(), created_at: util::now() };
         self.state.repo.put(repo::WORKSPACES, &id, &w).await.expect("ws");
@@ -46,7 +46,7 @@ impl Fx {
         WorkspaceId::authorized(id)
     }
 
-    async fn user_in(&self, ws: &WorkspaceId, role: Role) -> UserFx {
+    pub(crate) async fn user_in(&self, ws: &WorkspaceId, role: Role) -> UserFx {
         let uid = util::new_id();
         let user = User {
             id: uid.clone(),
@@ -74,12 +74,12 @@ impl Fx {
         }
     }
 
-    async fn admin(&self) -> UserFx {
+    pub(crate) async fn admin(&self) -> UserFx {
         let ws = self.workspace("Home").await;
         self.user_in(&ws, Role::Admin).await
     }
 
-    async fn send(&self, req: Request<Body>) -> (StatusCode, axum::http::HeaderMap, String) {
+    pub(crate) async fn send(&self, req: Request<Body>) -> (StatusCode, axum::http::HeaderMap, String) {
         let res = self.app.clone().oneshot(req).await.expect("response");
         let status = res.status();
         let headers = res.headers().clone();
@@ -87,7 +87,7 @@ impl Fx {
         (status, headers, String::from_utf8_lossy(&body).into_owned())
     }
 
-    async fn get(&self, u: Option<&UserFx>, path: &str) -> (StatusCode, axum::http::HeaderMap, String) {
+    pub(crate) async fn get(&self, u: Option<&UserFx>, path: &str) -> (StatusCode, axum::http::HeaderMap, String) {
         let mut b = Request::get(path);
         if let Some(u) = u {
             b = b.header(header::COOKIE, &u.cookie);
@@ -95,7 +95,7 @@ impl Fx {
         self.send(b.body(Body::empty()).expect("req")).await
     }
 
-    async fn post_form(&self, u: &UserFx, path: &str, body: &str, origin: Option<&str>) -> StatusCode {
+    pub(crate) async fn post_form(&self, u: &UserFx, path: &str, body: &str, origin: Option<&str>) -> StatusCode {
         let mut b = Request::post(path)
             .header(header::COOKIE, &u.cookie)
             .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded");
@@ -105,7 +105,7 @@ impl Fx {
         self.send(b.body(Body::from(body.to_owned())).expect("req")).await.0
     }
 
-    async fn post_json(&self, path: &str, bearer: Option<&str>, body: String) -> (StatusCode, String) {
+    pub(crate) async fn post_json(&self, path: &str, bearer: Option<&str>, body: String) -> (StatusCode, String) {
         let mut b = Request::post(path).header(header::CONTENT_TYPE, "application/json");
         if let Some(t) = bearer {
             b = b.header(header::AUTHORIZATION, format!("Bearer {t}"));
@@ -114,7 +114,7 @@ impl Fx {
         (s, body)
     }
 
-    async fn connector(&self, ws: &WorkspaceId) -> (String, String) {
+    pub(crate) async fn connector(&self, ws: &WorkspaceId) -> (String, String) {
         let cid = util::new_id();
         let token = util::random_token();
         let c = Connector {
@@ -141,7 +141,7 @@ impl Fx {
         (cid, token)
     }
 
-    async fn source(&self, ws: &WorkspaceId, connector_id: &str) -> String {
+    pub(crate) async fn source(&self, ws: &WorkspaceId, connector_id: &str) -> String {
         let id = util::new_id();
         let s = Source {
             id: id.clone(),
@@ -153,6 +153,7 @@ impl Fx {
             webhook_enabled: true,
             poll_enabled: false,
             apprise_ingest_enabled: false,
+            ntfy_ingest_enabled: false,
             poll_interval_secs: 60,
             tls_insecure: false,
             sealed_secrets: None,
@@ -165,7 +166,7 @@ impl Fx {
         id
     }
 
-    async fn destination(&self, ws: &WorkspaceId) -> String {
+    pub(crate) async fn destination(&self, ws: &WorkspaceId) -> String {
         let id = util::new_id();
         let d = Destination {
             id: id.clone(),
@@ -184,7 +185,7 @@ impl Fx {
         id
     }
 
-    async fn rule(&self, ws: &WorkspaceId, dests: Vec<String>) {
+    pub(crate) async fn rule(&self, ws: &WorkspaceId, dests: Vec<String>) {
         let id = util::new_id();
         let r = Rule {
             id: id.clone(),
@@ -196,12 +197,13 @@ impl Fx {
             min_severity: Severity::Info,
             destination_ids: dests,
             template: TemplateRef::Builtin,
+            ext: Default::default(),
         };
         self.state.repo.ws_put(ws, &id, &r).await.expect("rule");
     }
 }
 
-fn event(source_id: &str, dedup: &str) -> NormalizedEvent {
+pub(crate) fn event(source_id: &str, dedup: &str) -> NormalizedEvent {
     NormalizedEvent {
         dedup_key: dedup.into(),
         source_id: source_id.into(),

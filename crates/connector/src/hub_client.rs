@@ -9,7 +9,7 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use shared_types::protocol::{self, EnrollRequest, EnrollResponse, EventBatch, EventBatchResponse, StatusReport};
-use shared_types::{ConnectorConfig, NormalizedEvent};
+use shared_types::{ConnectorConfig, NewsletterReport, NormalizedEvent};
 use url::Url;
 
 const MAX_HUB_RESPONSE: usize = 8 * 1024 * 1024;
@@ -155,6 +155,12 @@ impl HubClient {
         let _: serde_json::Value = self.post(protocol::STATUS_PATH, report).await?;
         Ok(())
     }
+
+    /// Deliver the result of one newsletter job (single attempt; callers retry).
+    pub async fn post_newsletter(&self, report: &NewsletterReport) -> Result<(), HubError> {
+        let _: serde_json::Value = self.post(protocol::NEWSLETTER_PATH, report).await?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -192,5 +198,27 @@ mod tests {
         let r = hub.post_events(&[]).await.unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(r.accepted, 0);
         assert!(matches!(hub.fetch_config().await, Err(HubError::Unauthorized)));
+    }
+
+    #[tokio::test]
+    async fn newsletter_report_is_posted_with_bearer() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path(protocol::NEWSLETTER_PATH))
+            .and(header("authorization", "Bearer tok123"))
+            .and(wiremock::matchers::body_partial_json(serde_json::json!({"job_id": "n1:w10", "app": "sonarr"})))
+            .respond_with(ResponseTemplate::new(204))
+            .mount(&server)
+            .await;
+        let base = Url::parse(&server.uri()).unwrap_or_else(|e| panic!("{e}"));
+        let hub = HubClient::new(base, SecretString::from("tok123".to_owned()), None).unwrap_or_else(|e| panic!("{e}"));
+        let report = NewsletterReport {
+            job_id: "n1:w10".into(),
+            source_id: "s1".into(),
+            app: shared_types::AppKind::Sonarr,
+            sections: vec![],
+            error: None,
+        };
+        hub.post_newsletter(&report).await.unwrap_or_else(|e| panic!("{e}"));
     }
 }

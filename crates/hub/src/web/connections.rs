@@ -24,9 +24,43 @@ pub const ENROLLMENT_HOURS: i64 = 1;
 fn caps_ctx(app: AppKind) -> Value {
     let c = adapters::capabilities(app);
     context! {
-        webhook => c.webhook, poll => c.poll, ingest => c.apprise_ingest,
+        webhook => c.webhook, poll => c.poll, ingest => c.apprise_ingest, ntfy => c.ntfy_ingest,
+        newsletter => c.newsletter, login => needs_login(app),
         events => c.events.iter().map(|k| k.label()).collect::<Vec<_>>(),
     }
+}
+
+/// Apps that authenticate with a username/password instead of an API key.
+pub fn needs_login(app: AppKind) -> bool {
+    matches!(app, AppKind::Qbittorrent | AppKind::Jdownloader)
+}
+
+/// Apps whose polling works without an API key.
+fn poll_without_key(app: AppKind) -> bool {
+    matches!(app, AppKind::Recyclarr | AppKind::Qbittorrent | AppKind::Jdownloader | AppKind::Custom)
+}
+
+fn icon_path(app: AppKind) -> String {
+    format!("/static/icons/{}.svg", app.slug())
+}
+
+fn health_ctx(s: &Source) -> Value {
+    let h = source_health_summary(s);
+    let checks: Vec<_> = s
+        .status
+        .iter()
+        .flat_map(|st| st.health.iter())
+        .map(|c| {
+            let level = match c.level {
+                shared_types::HealthLevel::Ok => "ok",
+                shared_types::HealthLevel::Notice => "notice",
+                shared_types::HealthLevel::Warning => "warn",
+                shared_types::HealthLevel::Error => "error",
+            };
+            context! { source => c.source, level => level, message => c.message, wiki_url => c.wiki_url }
+        })
+        .collect();
+    context! { level => h.level, count => h.count, label => h.label, checks => checks }
 }
 
 fn app_options() -> Value {
@@ -111,6 +145,38 @@ pub fn instructions(app: AppKind, source_id: Option<&str>, connector_host: &str)
             v.push("Recyclarr is polled through Recyclarr Server (sync job results). No webhook is available.".into());
             v.push("Use the Recyclarr Server base URL including its route prefix.".into());
         }
+        AppKind::Qbittorrent => {
+            v.push("Base URL: the qBittorrent WebUI address, e.g. http://192.168.1.10:8080 (Tools → Options → Web UI must be enabled).".into());
+            v.push(
+                "Enter the WebUI username and password below; the connector only logs in and reads the transfer list."
+                    .into(),
+            );
+            v.push("\"Bypass authentication for clients on localhost / whitelisted subnets\" is not needed; keep authentication on.".into());
+            v.push("Enable polling to get \"download added\" and \"download completed\" notifications.".into());
+        }
+        AppKind::Slskd => {
+            v.push("In slskd.yml add an API key under web → authentication → api_keys, e.g. notifywizard: { key: <random 16+ chars>, role: readonly }, then restart slskd.".into());
+            v.push("Paste that key into the API key field and enable polling. Base URL: the slskd web address, e.g. http://192.168.1.10:5030.".into());
+        }
+        AppKind::Jdownloader => {
+            v.push("In JDownloader: Settings → Advanced Settings → search \"API\" → enable \"Deprecated API\" (the local API on port 3128), then restart JDownloader.".into());
+            v.push("Base URL: http://<jdownloader-host>:3128. Only fill in username/password if you protected the local API.".into());
+            v.push("Enable polling to get download notifications (the connector only reads the download list).".into());
+        }
+        AppKind::Questarr => {
+            v.push("In Questarr: Settings → General → copy the API key and paste it into the API key field.".into());
+            v.push("Base URL: the Questarr address as reachable from the connector; enable polling.".into());
+        }
+        AppKind::Custom => {
+            v.push("Any app that can send Apprise or ntfy notifications can use a custom source: enable the Apprise and/or ntfy ingest below and generate an ingest key.".into());
+            v.push(format!("Apprise: apprise://{connector_host}:{CONNECTOR_PORT}/<ingest key> or json://{connector_host}:{CONNECTOR_PORT}/notify/<ingest key> (both post to {notify})."));
+        }
+    }
+    if adapters::capabilities(app).ntfy_ingest {
+        let ntfy = format!("http://{connector_host}:{CONNECTOR_PORT}/ntfy");
+        v.push(format!(
+            "ntfy: apps that publish to ntfy (e.g. {name}'s ntfy notification) can use server URL {ntfy}, any topic name, and the ingest key as access token; tick \"Accept ntfy publishes\"."
+        ));
     }
     v
 }
@@ -162,7 +228,9 @@ pub async fn page(State(state): State<AppState>, ctx: AuthCtx, headers: HeaderMa
                 last_ok => st.and_then(|x| x.last_ok_at),
                 last_error => st.and_then(|x| x.last_error.clone()),
                 webhook => s.webhook_enabled, poll => s.poll_enabled, ingest => s.apprise_ingest_enabled,
-                caps => caps_ctx(s.app),
+                ntfy => s.ntfy_ingest_enabled, caps => caps_ctx(s.app),
+                app_slug => s.app.slug(), icon => icon_path(s.app), health => health_ctx(s),
+                last_seen => s.status_at,
             }
         })
         .collect();
@@ -178,7 +246,7 @@ pub async fn page(State(state): State<AppState>, ctx: AuthCtx, headers: HeaderMa
         .collect();
     let app_caps: Vec<_> = AppKind::ALL
         .iter()
-        .map(|a| context! { name => a.display_name(), core => a.is_core(), caps => caps_ctx(*a) })
+        .map(|a| context! { name => a.display_name(), slug => a.slug(), core => a.is_core(), caps => caps_ctx(*a) })
         .collect();
     ui::page(
         &state,
@@ -273,9 +341,13 @@ struct SourceFormView {
     webhook_enabled: bool,
     poll_enabled: bool,
     apprise_ingest_enabled: bool,
+    ntfy_ingest_enabled: bool,
     poll_interval_secs: u64,
     tls_insecure: bool,
     flags: SecretFlags,
+    health: Option<Value>,
+    version: Option<String>,
+    status_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
 impl From<&Source> for SourceFormView {
@@ -290,9 +362,13 @@ impl From<&Source> for SourceFormView {
             webhook_enabled: s.webhook_enabled,
             poll_enabled: s.poll_enabled,
             apprise_ingest_enabled: s.apprise_ingest_enabled,
+            ntfy_ingest_enabled: s.ntfy_ingest_enabled,
             poll_interval_secs: s.poll_interval_secs,
             tls_insecure: s.tls_insecure,
             flags: s.secret_flags,
+            health: Some(health_ctx(s)),
+            version: s.status.as_ref().and_then(|st| st.app_version.clone()),
+            status_at: s.status_at,
         }
     }
 }
@@ -325,7 +401,7 @@ async fn source_form(
         context! {
             source => view, apps => app_options(), connectors => active, error => error,
             steps => steps, caps => caps, app_name => app.map(|a| a.display_name()),
-            min_poll => MIN_POLL_SECS,
+            min_poll => MIN_POLL_SECS, icon => app.map(icon_path),
         },
     )
     .await?;
@@ -428,6 +504,18 @@ pub fn read_secret_input(form: &FormData) -> Result<SecretInput, String> {
             _ => return Err("Enter both webhook username and password (or generate them).".into()),
         }
     }
+    match (form.text("login_username"), form.get("login_password").filter(|p| !p.is_empty())) {
+        (Some(u), Some(p)) => {
+            if u.len() > 128 || p.len() > 256 || u.chars().any(char::is_control) {
+                return Err("Login username (max 128 characters) or password (max 256) is invalid.".into());
+            }
+            s.username = Some(u);
+            s.password = Some(p.to_owned());
+            flags.login = true;
+        }
+        (None, None) => {}
+        _ => return Err("Enter both the login username and password.".into()),
+    }
     if form.checked("generate_ingest") {
         let k = util::random_alnum(40);
         generated.push(("Apprise ingest key".into(), k.clone()));
@@ -452,7 +540,7 @@ pub fn merge_secret_flags(
     input: SecretFlags,
     drop_missing: bool,
 ) -> Result<Option<SecretFlags>, String> {
-    let changed = input.api_key || input.webhook || input.ingest;
+    let changed = input.api_key || input.webhook || input.ingest || input.login;
     if !changed {
         return Ok(None);
     }
@@ -466,6 +554,9 @@ pub fn merge_secret_flags(
         }
         if existing.ingest && !input.ingest {
             missing.push("ingest key");
+        }
+        if existing.login && !input.login {
+            missing.push("login username/password");
         }
         if !missing.is_empty() {
             return Err(format!(
@@ -490,9 +581,13 @@ async fn save_source(state: &AppState, f: &AuthForm, existing: Option<Source>) -
         webhook_enabled: form.checked("webhook_enabled"),
         poll_enabled: form.checked("poll_enabled"),
         apprise_ingest_enabled: form.checked("apprise_ingest_enabled"),
+        ntfy_ingest_enabled: form.checked("ntfy_ingest_enabled"),
         poll_interval_secs: form.text("poll_interval_secs").and_then(|v| v.parse().ok()).unwrap_or(300),
         tls_insecure: form.checked("tls_insecure"),
         flags: existing.as_ref().map(|s| s.secret_flags).unwrap_or_default(),
+        health: existing.as_ref().map(health_ctx),
+        version: existing.as_ref().and_then(|s| s.status.as_ref()).and_then(|st| st.app_version.clone()),
+        status_at: existing.as_ref().and_then(|s| s.status_at),
     };
     let empty = HeaderMap::new();
     macro_rules! fail {
@@ -531,6 +626,9 @@ async fn save_source(state: &AppState, f: &AuthForm, existing: Option<Source>) -
     if view.apprise_ingest_enabled && !caps.apprise_ingest {
         fail!(format!("{} does not support the Apprise ingest.", app.display_name()));
     }
+    if view.ntfy_ingest_enabled && !caps.ntfy_ingest {
+        fail!(format!("{} does not support the ntfy ingest.", app.display_name()));
+    }
     let input = match read_secret_input(form) {
         Ok(i) => i,
         Err(e) => fail!(e),
@@ -558,10 +656,13 @@ async fn save_source(state: &AppState, f: &AuthForm, existing: Option<Source>) -
     if view.webhook_enabled && !flags.webhook {
         fail!("Webhooks need credentials: generate them or enter a username and password.");
     }
-    if view.apprise_ingest_enabled && !flags.ingest {
-        fail!("The Apprise ingest needs an ingest key: generate one or enter it.");
+    if (view.apprise_ingest_enabled || view.ntfy_ingest_enabled) && !flags.ingest {
+        fail!("The Apprise/ntfy ingest needs an ingest key: generate one or enter it.");
     }
-    if view.poll_enabled && !flags.api_key && !matches!(app, AppKind::Recyclarr) {
+    if view.poll_enabled && app == AppKind::Qbittorrent && !flags.login {
+        fail!("Polling qBittorrent needs the WebUI username and password.");
+    }
+    if view.poll_enabled && !flags.api_key && !poll_without_key(app) {
         fail!("Polling needs the application's API key.");
     }
     let is_new = existing.is_none();
@@ -575,6 +676,7 @@ async fn save_source(state: &AppState, f: &AuthForm, existing: Option<Source>) -
         webhook_enabled: view.webhook_enabled,
         poll_enabled: view.poll_enabled,
         apprise_ingest_enabled: view.apprise_ingest_enabled,
+        ntfy_ingest_enabled: view.ntfy_ingest_enabled,
         poll_interval_secs: view.poll_interval_secs,
         tls_insecure: view.tls_insecure,
         sealed_secrets: sealed,
@@ -670,7 +772,7 @@ mod tests {
     fn secret_merge_rules() {
         let none = SecretFlags::default();
         let api = SecretFlags { api_key: true, ..none };
-        let all = SecretFlags { api_key: true, webhook: true, ingest: false };
+        let all = SecretFlags { api_key: true, webhook: true, ingest: false, login: false };
         // nothing entered → keep
         assert_eq!(merge_secret_flags(all, true, none, false), Ok(None));
         // changing one with others set → error
@@ -709,5 +811,10 @@ mod tests {
         assert!(s.contains("http://conn:8090/hooks/abc"));
         let a = instructions(AppKind::Audiobookshelf, None, "conn").join("\n");
         assert!(a.contains("Apprise API URL: http://conn:8090/notify/<ingest key>"));
+        let c = instructions(AppKind::Custom, None, "conn").join("\n");
+        assert!(c.contains("http://conn:8090/ntfy"));
+        for app in AppKind::ALL {
+            assert!(!instructions(app, None, "conn").is_empty(), "{app:?}");
+        }
     }
 }

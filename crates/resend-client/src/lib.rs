@@ -22,6 +22,27 @@ pub struct SendEmail {
     pub reply_to: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Audience {
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct CreateBroadcast {
+    pub audience_id: String,
+    pub from: String,
+    pub subject: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub html: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct SendResult {
     pub id: String,
@@ -64,6 +85,8 @@ const MAX_IDEMPOTENCY_KEY: usize = 256;
 const MAX_ERROR_BODY: usize = 64 * 1024;
 const MAX_ERROR_MESSAGE_CHARS: usize = 300;
 const MAX_RETRY_AFTER_SECS: u64 = 3600;
+const MAX_AUDIENCES: usize = 1000;
+const MAX_BROADCAST_NAME_CHARS: usize = 256;
 
 fn err(kind: ErrorKind, status: Option<u16>, message: impl Into<String>) -> ResendError {
     ResendError { kind, status, message: message.into(), retry_after_secs: None }
@@ -150,6 +173,58 @@ impl ResendClient {
         Ok(result)
     }
 
+    /// List audiences (contact lists) available to the API key (`GET /audiences`).
+    pub async fn list_audiences(&self) -> Result<Vec<Audience>, ResendError> {
+        #[derive(Deserialize)]
+        struct List {
+            data: Vec<Audience>,
+        }
+        let url = self.endpoint(&["audiences"])?;
+        let resp =
+            self.http.get(url).bearer_auth(self.api_key.expose_secret()).send().await.map_err(map_transport_error)?;
+        let list: List = handle_response(resp).await?;
+        Ok(list.data.into_iter().filter(|a| valid_resource_id(&a.id)).take(MAX_AUDIENCES).collect())
+    }
+
+    /// Create a broadcast for an audience (`POST /broadcasts`); returns the broadcast id.
+    pub async fn create_broadcast(&self, b: &CreateBroadcast) -> Result<String, ResendError> {
+        validate_broadcast(b)?;
+        let url = self.endpoint(&["broadcasts"])?;
+        let resp = self
+            .http
+            .post(url)
+            .bearer_auth(self.api_key.expose_secret())
+            .json(b)
+            .send()
+            .await
+            .map_err(map_transport_error)?;
+        let result: SendResult = handle_response(resp).await?;
+        if !valid_resource_id(&result.id) {
+            return Err(err(ErrorKind::Unknown, None, "unexpected broadcast id"));
+        }
+        tracing::debug!(broadcast_id = %result.id, "resend: broadcast created");
+        Ok(result.id)
+    }
+
+    /// Send a previously created broadcast now (`POST /broadcasts/{id}/send`).
+    pub async fn send_broadcast(&self, broadcast_id: &str) -> Result<(), ResendError> {
+        if !valid_resource_id(broadcast_id) {
+            return Err(invalid("invalid broadcast id"));
+        }
+        let url = self.endpoint(&["broadcasts", broadcast_id, "send"])?;
+        let resp = self
+            .http
+            .post(url)
+            .bearer_auth(self.api_key.expose_secret())
+            .json(&serde_json::json!({}))
+            .send()
+            .await
+            .map_err(map_transport_error)?;
+        let _: serde_json::Value = handle_response(resp).await?;
+        tracing::debug!(broadcast_id, "resend: broadcast sent");
+        Ok(())
+    }
+
     pub async fn get_email(&self, id: &str) -> Result<EmailStatus, ResendError> {
         if !valid_email_id(id) {
             return Err(invalid("invalid email id"));
@@ -159,6 +234,11 @@ impl ResendClient {
             self.http.get(url).bearer_auth(self.api_key.expose_secret()).send().await.map_err(map_transport_error)?;
         handle_response(resp).await
     }
+}
+
+/// Audience / broadcast ids: `[A-Za-z0-9-]{1,64}`.
+fn valid_resource_id(id: &str) -> bool {
+    (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 fn valid_email_id(id: &str) -> bool {
@@ -290,12 +370,20 @@ fn validate_email(email: &SendEmail) -> Result<(), ResendError> {
             return Err(invalid("invalid reply_to address"));
         }
     }
-    let subject = &email.subject;
+    validate_subject(&email.subject)?;
+    validate_bodies(email.html.as_deref(), email.text.as_deref())
+}
+
+fn validate_subject(subject: &str) -> Result<(), ResendError> {
     if subject.trim().is_empty() || subject.contains(['\r', '\n']) || subject.chars().count() > MAX_SUBJECT_CHARS {
         return Err(invalid("subject must be 1..=998 chars without line breaks"));
     }
-    let html = email.html.as_deref().filter(|s| !s.is_empty());
-    let text = email.text.as_deref().filter(|s| !s.is_empty());
+    Ok(())
+}
+
+fn validate_bodies(html: Option<&str>, text: Option<&str>) -> Result<(), ResendError> {
+    let html = html.filter(|s| !s.is_empty());
+    let text = text.filter(|s| !s.is_empty());
     if html.is_none() && text.is_none() {
         return Err(invalid("html or text body required"));
     }
@@ -303,6 +391,27 @@ fn validate_email(email: &SendEmail) -> Result<(), ResendError> {
         return Err(invalid("email body too large"));
     }
     Ok(())
+}
+
+fn validate_broadcast(b: &CreateBroadcast) -> Result<(), ResendError> {
+    if !valid_resource_id(&b.audience_id) {
+        return Err(invalid("invalid audience id"));
+    }
+    if !valid_address(&b.from) {
+        return Err(invalid("invalid from address"));
+    }
+    if let Some(r) = &b.reply_to {
+        if !valid_address(r) {
+            return Err(invalid("invalid reply_to address"));
+        }
+    }
+    if let Some(n) = &b.name {
+        if n.trim().is_empty() || n.chars().count() > MAX_BROADCAST_NAME_CHARS || n.chars().any(char::is_control) {
+            return Err(invalid("broadcast name must be 1..=256 chars without control characters"));
+        }
+    }
+    validate_subject(&b.subject)?;
+    validate_bodies(b.html.as_deref(), b.text.as_deref())
 }
 
 fn validate_idempotency_key(key: &str) -> Result<(), ResendError> {
@@ -369,7 +478,7 @@ pub fn verify_webhook(
         return Err(VerifyError::Stale);
     }
 
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&key).map_err(|_| VerifyError::InvalidSecret)?;
+    let mut mac = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(&key).map_err(|_| VerifyError::InvalidSecret)?;
     mac.update(id.as_bytes());
     mac.update(b".");
     mac.update(ts_raw.trim().as_bytes());

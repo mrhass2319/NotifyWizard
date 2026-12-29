@@ -2,71 +2,189 @@
 {% block title %}{{ rule.name if rule.id else "Add rule" }}{% endblock %}
 {% block content %}
 {% import "macros.html" as m %}
-<div class="page-head">
-  <p><a href="/rules">← Rules</a></p>
-  <h1>{{ ("Edit " ~ rule.name) if rule.id else "Add rule" }}</h1>
+<div class="page-header">
+  <div>
+    {{ m.back("/rules", "Rules") }}
+    <h1>{{ ("Edit " ~ rule.name) if rule.id else "Add rule" }}</h1>
+    {% if sentence %}<p class="subtitle">{{ sentence }}</p>{% else %}<p class="subtitle">Pick what should trigger the rule, then where it goes. Empty filters match everything.</p>{% endif %}
+  </div>
+  {% if rule.id %}<div class="actions"><a class="btn btn-ghost" href="/rules/{{ rule.id }}?test=1#test">{{ m.icon("play") }}Test rule</a></div>{% endif %}
 </div>
 {% if error %}<div class="flash flash-error" role="alert">{{ error }}</div>{% endif %}
-<form method="post" action="{{ '/rules/' ~ rule.id if rule.id else '/rules' }}" class="card stack">
+
+<form method="post" action="{{ '/rules/' ~ rule.id if rule.id else '/rules' }}">
   <input type="hidden" name="_csrf" value="{{ csrf }}">
-  <fieldset {% if not can_operate %}disabled{% endif %}>
+  <fieldset class="plain-fieldset" {% if not can_operate %}disabled{% endif %}>
   <legend class="sr-only">Rule settings</legend>
-  <label for="name">Name</label>
-  <input id="name" name="name" required maxlength="100" value="{{ rule.name }}" placeholder="e.g. Failures to Discord">
-  <label><input type="checkbox" name="enabled" value="1"{% if rule.enabled %} checked{% endif %}> Enabled</label>
 
-  <label for="min_severity">Minimum severity</label>
-  <select id="min_severity" name="min_severity">
-    {% for s in severities %}<option value="{{ s }}"{% if s == rule.min_severity %} selected{% endif %}>{{ s }}</option>{% endfor %}
-  </select>
-
-  <fieldset class="sub">
-    <legend>Destinations (required)</legend>
-    {% if destinations %}
-    <div class="check-grid">
-    {% for d in destinations %}
-      <label><input type="checkbox" name="destination_ids" value="{{ d.id }}"{% if d.id in rule.destination_ids %} checked{% endif %}> {{ d.name }} <span class="muted small">({{ d.kind }}{% if not d.enabled %}, disabled{% endif %})</span></label>
-    {% endfor %}
-    </div>
-    {% else %}<p>No destinations yet. <a href="/destinations/new">Add one first.</a></p>{% endif %}
-  </fieldset>
-
-  <details class="expander" {% if rule.source_ids or rule.apps or rule.kinds %}open{% endif %}>
-    <summary>Filters (leave empty to match everything)</summary>
-    <fieldset class="sub">
-      <legend>Sources</legend>
-      <div class="check-grid">
-      {% for s in sources %}
-        <label><input type="checkbox" name="source_ids" value="{{ s.id }}"{% if s.id in rule.source_ids %} checked{% endif %}> {{ s.name }} <span class="muted small">({{ s.app }})</span></label>
-      {% else %}<p class="muted small">No sources yet.</p>{% endfor %}
+  <section class="card card-accent">
+    <h2>Basics</h2>
+    <div class="form-grid">
+      <div class="field field-wide">
+        <label for="name">Name</label>
+        <input id="name" name="name" required maxlength="100" value="{{ rule.name }}" placeholder="e.g. Failures to Discord">
       </div>
-    </fieldset>
-    <fieldset class="sub">
+      <div class="field">
+        <label for="order">Order</label>
+        <input id="order" name="order" type="number" min="-1000" max="1000" step="1" value="{{ rule.order }}">
+        <p class="hint">Lower runs first; ties are sorted by name. The first matching rule per destination wins.</p>
+      </div>
+      <div class="field">
+        <label class="check switch"><input type="checkbox" name="enabled" value="1"{% if rule.enabled %} checked{% endif %}> Rule enabled</label>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-header"><h2>When…</h2><span class="muted small">All conditions must match</span></div>
+
+    <fieldset class="group">
       <legend>Applications</legend>
       <div class="check-grid">
       {% for a in apps %}
-        <label><input type="checkbox" name="apps" value="{{ a.slug }}"{% if a.slug in rule.apps %} checked{% endif %}> {{ a.name }}</label>
+        <label><input type="checkbox" name="apps" value="{{ a.slug }}"{% if a.slug in rule.apps %} checked{% endif %}>{{ m.app_icon(a.slug, "app-icon app-icon-sm") }}{{ a.name }}</label>
       {% endfor %}
       </div>
+      <p class="hint">None selected = any application.</p>
     </fieldset>
-    <fieldset class="sub">
-      <legend>Event kinds</legend>
-      <div class="check-grid">
-      {% for k in kinds %}
-        <label><input type="checkbox" name="kinds" value="{{ k.slug }}"{% if k.slug in rule.kinds %} checked{% endif %}> {{ k.name }}</label>
-      {% endfor %}
-      </div>
-    </fieldset>
-  </details>
 
-  <label for="template">Template</label>
-  <select id="template" name="template">
-    <option value="builtin"{% if rule.template == "builtin" %} selected{% endif %}>Built-in (per app and event)</option>
-    {% for t in templates %}<option value="{{ t.id }}"{% if t.id == rule.template %} selected{% endif %}>{{ t.name }}</option>{% endfor %}
-  </select>
+    <fieldset class="group">
+      <legend>Sources</legend>
+      <div class="check-grid">
+      {% for s in sources %}
+        <label><input type="checkbox" name="source_ids" value="{{ s.id }}"{% if s.id in rule.source_ids %} checked{% endif %}>{{ m.app_icon(s.app_slug, "app-icon app-icon-sm") }}{{ s.name }}</label>
+      {% else %}<p class="muted small">No sources yet. <a href="/connections">Connect one.</a></p>{% endfor %}
+      </div>
+    </fieldset>
+
+    <fieldset class="group">
+      <legend>Event kinds</legend>
+      <p class="hint">None selected = every event. The hint under each event lists the apps that can emit it.</p>
+      {% for g in kind_groups %}
+      {% if g.kinds %}
+      <details class="expander"{% if loop.first or rule.kinds %} open{% endif %}>
+        <summary>{{ g.name }}</summary>
+        <div class="check-grid">
+        {% for k in g.kinds %}
+          <label><input type="checkbox" name="kinds" value="{{ k.slug }}"{% if k.slug in rule.kinds %} checked{% endif %}><span>{{ k.name }}<br><span class="muted small">{{ k.hint }}</span></span></label>
+        {% endfor %}
+        </div>
+      </details>
+      {% endif %}
+      {% endfor %}
+    </fieldset>
+
+    <div class="form-grid">
+      <div class="field">
+        <label for="min_severity">Minimum severity</label>
+        <select id="min_severity" name="min_severity">
+          {% for s in severities %}<option value="{{ s }}"{% if s == rule.min_severity %} selected{% endif %}>{{ s }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="contains">Title or summary contains</label>
+        <input id="contains" name="contains" maxlength="2500" value="{{ rule.contains }}" placeholder="e.g. 4K, Remux">
+        <p class="hint">Comma-separated, case-insensitive; any one matches. Up to 20 keywords.</p>
+      </div>
+      <div class="field">
+        <label for="exclude">Exclude keywords</label>
+        <input id="exclude" name="exclude" maxlength="2500" value="{{ rule.exclude }}" placeholder="e.g. trailer, sample">
+        <p class="hint">Events mentioning any of these are skipped.</p>
+      </div>
+    </div>
+
+    <fieldset class="group">
+      <legend>Received via</legend>
+      <div class="check-grid">
+      {% for o in origins %}
+        <label><input type="checkbox" name="origins" value="{{ o.slug }}"{% if o.slug in rule.origins %} checked{% endif %}>{{ o.name }}</label>
+      {% endfor %}
+      </div>
+      <p class="hint">None selected = any origin.</p>
+    </fieldset>
+  </section>
+
+  <section class="card">
+    <h2>Schedule &amp; limits</h2>
+    <div class="grid-2">
+      <fieldset class="group">
+        <legend>Quiet hours</legend>
+        <label class="check"><input type="checkbox" name="quiet_enabled" value="1"{% if rule.quiet_enabled %} checked{% endif %}> Pause this rule during quiet hours</label>
+        <div class="form-grid">
+          <div class="field"><label for="quiet_start">From</label><input id="quiet_start" name="quiet_start" type="time" value="{{ rule.quiet_start }}"></div>
+          <div class="field"><label for="quiet_end">Until</label><input id="quiet_end" name="quiet_end" type="time" value="{{ rule.quiet_end }}"></div>
+          <div class="field"><label for="quiet_offset">UTC offset (minutes)</label><input id="quiet_offset" name="quiet_offset" type="number" min="-720" max="840" step="15" value="{{ rule.quiet_offset }}"><p class="hint">e.g. 60 for UTC+01:00, -300 for UTC−05:00.</p></div>
+        </div>
+        <label class="check"><input type="checkbox" name="quiet_allow_failures" value="1"{% if rule.quiet_allow_failures %} checked{% endif %}> Still send failures</label>
+      </fieldset>
+      <fieldset class="group">
+        <legend>Throttle</legend>
+        <div class="form-grid">
+          <div class="field"><label for="throttle_max">At most</label><input id="throttle_max" name="throttle_max" type="number" min="1" max="10000" value="{{ rule.throttle_max }}" placeholder="unlimited"></div>
+          <div class="field"><label for="throttle_window_min">per (minutes)</label><input id="throttle_window_min" name="throttle_window_min" type="number" min="1" max="10080" value="{{ rule.throttle_window_min }}" placeholder="60"></div>
+        </div>
+        <p class="hint">Limit per destination. Extra events are dropped for that destination (counted per hub process).</p>
+      </fieldset>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Then send to…</h2>
+    <fieldset class="group">
+      <legend>Destinations (required)</legend>
+      {% if destinations %}
+      <div class="check-grid">
+      {% for d in destinations %}
+        <label><input type="checkbox" name="destination_ids" value="{{ d.id }}"{% if d.id in rule.destination_ids %} checked{% endif %}><span>{{ d.name }} <span class="muted small">({{ d.kind }}{% if not d.enabled %}, disabled{% endif %})</span></span></label>
+      {% endfor %}
+      </div>
+      {% else %}<p>No destinations yet. <a href="/destinations/new">Add one first.</a></p>{% endif %}
+    </fieldset>
+    <div class="field">
+      <label for="template">Template</label>
+      <select id="template" name="template">
+        <option value="builtin"{% if rule.template == "builtin" %} selected{% endif %}>Built-in (per app and event)</option>
+        {% for t in templates %}<option value="{{ t.id }}"{% if t.id == rule.template %} selected{% endif %}>{{ t.name }}</option>{% endfor %}
+      </select>
+      <p class="hint">Custom templates are managed under <a href="/templates">Templates</a>.</p>
+    </div>
+  </section>
   </fieldset>
-  {% if can_operate %}<button type="submit" class="btn btn-primary">Save rule</button>{% endif %}
+  {% if can_operate %}<div class="form-actions"><button type="submit" class="btn btn-primary">{{ m.icon("check") }}Save rule</button><a class="btn btn-ghost" href="/rules">Cancel</a></div>{% endif %}
 </form>
+
+{% if rule.id %}
+<section class="card" id="test">
+  <div class="card-header"><h2>Test rule</h2><span class="muted small">Evaluates the saved rule against a sample event; nothing is sent.</span></div>
+  <form method="get" action="/rules/{{ rule.id }}#test" class="form-grid">
+    <input type="hidden" name="test" value="1">
+    <div class="field"><label for="t-app">App</label>
+      <select id="t-app" name="app">{% for a in apps %}<option value="{{ a.slug }}"{% if test and a.slug == test.app %} selected{% endif %}>{{ a.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="t-kind">Event</label>
+      <select id="t-kind" name="kind">{% for k in kinds %}<option value="{{ k.slug }}"{% if test and k.slug == test.kind %} selected{% endif %}>{{ k.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="t-sev">Severity</label>
+      <select id="t-sev" name="severity"><option value="">Event default</option>{% for s in severities %}<option value="{{ s }}"{% if test and s == test.severity %} selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="t-origin">Received via</label>
+      <select id="t-origin" name="origin">{% for o in origins %}<option value="{{ o.slug }}"{% if test and o.slug == test.origin %} selected{% endif %}>{{ o.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="t-source">Source</label>
+      <select id="t-source" name="source"><option value="">Sample source</option>{% for s in sources %}<option value="{{ s.id }}"{% if test and s.id == test.source %} selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="t-title">Title (optional)</label><input id="t-title" name="title" maxlength="200" value="{{ test.title if test else '' }}"></div>
+    <div class="field field-wide"><button type="submit" class="btn">{{ m.icon("play") }}Run test</button></div>
+  </form>
+  {% if test %}
+  <div class="result {{ 'result-match' if test.matched else 'result-nomatch' }}" role="status">
+    <strong>{{ "Match — this event would be delivered." if test.matched else "No match — this rule would not deliver this event." }}</strong>
+    <p class="small muted">Sample: “{{ test.title }}”</p>
+    <ul class="checks-list">
+    {% for c in test.checks %}
+      <li><span class="{{ 'pass' if c.passed else 'fail' }}" aria-hidden="true">{{ "✓" if c.passed else "✗" }}</span><span><strong>{{ c.label }}</strong> — {{ c.detail }}<span class="sr-only">{{ " (passed)" if c.passed else " (failed)" }}</span></span></li>
+    {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
 {% if rule.id and can_operate %}
 <section class="card">
   <h2>Danger zone</h2>

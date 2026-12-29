@@ -8,7 +8,7 @@ use axum::Json;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 use shared_types::protocol::{EnrollRequest, EnrollResponse, EventBatch, EventBatchResponse, StatusReport, MAX_BATCH};
-use shared_types::{ConnectorConfig, NormalizedEvent};
+use shared_types::{ConnectorConfig, NewsletterReport, NormalizedEvent, Origin};
 
 use crate::auth::client_ip;
 use crate::models::*;
@@ -158,14 +158,20 @@ pub async fn config(State(state): State<AppState>, headers: HeaderMap) -> ApiRes
     let mut sources: Vec<Source> = state.repo.ws_list(&auth.ws).await?;
     sources.retain(|s| s.connector_id == auth.connector.id);
     sources.sort_by(|a, b| a.id.cmp(&b.id));
+    let ids: std::collections::BTreeSet<&str> = sources.iter().filter(|s| s.enabled).map(|s| s.id.as_str()).collect();
+    let newsletter_jobs = crate::newsletter::jobs_for_sources(&state.repo, &auth.ws, &ids).await?;
     Ok(Json(ConnectorConfig {
-        connector_id: auth.connector.id,
+        connector_id: auth.connector.id.clone(),
         sources: sources.iter().map(Source::to_config).collect(),
+        newsletter_jobs,
     }))
 }
 
 /// Size/shape validation of an incoming event.
 pub fn validate_event(ev: &NormalizedEvent) -> Result<(), &'static str> {
+    if ev.origin == Origin::Newsletter {
+        return Err("newsletter origin is reserved for the hub");
+    }
     if ev.dedup_key.is_empty() || ev.dedup_key.len() > MAX_DEDUP_KEY {
         return Err("dedup_key length");
     }
@@ -245,7 +251,43 @@ fn sanitize_status(mut s: shared_types::SourceStatus) -> shared_types::SourceSta
     s.app_version = s.app_version.map(|v| util::truncate(&v, 64));
     s.last_error = s.last_error.map(|v| util::truncate(&v, 500));
     s.capabilities.events.truncate(64);
+    s.health.truncate(MAX_HEALTH);
+    for h in &mut s.health {
+        h.source = util::truncate(&h.source, 100);
+        h.message = util::truncate(&h.message, 300);
+        h.wiki_url = crate::newsletter::public_https(h.wiki_url.take()).map(|u| util::truncate(&u, 500));
+    }
     s
+}
+
+/// Maximum health checks kept per source.
+pub const MAX_HEALTH: usize = 50;
+/// Maximum newsletter report body.
+pub const NEWSLETTER_LIMIT: usize = 2 * 1024 * 1024;
+
+/// `POST NEWSLETTER_PATH`: a connector answers a newsletter job.
+pub async fn newsletter_report(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> ApiResult<serde_json::Value> {
+    let auth = authenticate(&state, &headers).await?;
+    if body.len() > NEWSLETTER_LIMIT {
+        return Err(ApiError(StatusCode::PAYLOAD_TOO_LARGE, "report too large"));
+    }
+    let report: NewsletterReport = parse_json(&headers, &body)?;
+    if report.sections.len() > 32 || report.sections.iter().any(|s| s.items.len() > 1000) {
+        return Err(ApiError(StatusCode::PAYLOAD_TOO_LARGE, "too many items"));
+    }
+    use crate::newsletter::ReportError;
+    let res = crate::newsletter::accept_report(&state.delivery, &auth.ws, &auth.connector.id, report).await?;
+    touch_connector(&state, &auth, None).await;
+    match res {
+        Ok(()) => Ok(Json(json!({ "accepted": true }))),
+        Err(ReportError::UnknownJob) => Err(ApiError(StatusCode::NOT_FOUND, "unknown job")),
+        Err(ReportError::Forbidden) => Err(ApiError(StatusCode::FORBIDDEN, "job does not belong to this connector")),
+        Err(ReportError::Closed) => Err(ApiError(StatusCode::CONFLICT, "run is no longer collecting")),
+    }
 }
 
 pub async fn status(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> ApiResult<serde_json::Value> {

@@ -3,7 +3,7 @@
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
 use base64::Engine;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit as _, Mac};
 use minijinja::{context, Environment, Value};
 use sha2::Sha256;
 
@@ -38,6 +38,11 @@ const TEMPLATES: &[(&str, &str)] = &[
     ("audit.html", include_str!("../ui/audit.html")),
     ("members.html", include_str!("../ui/members.html")),
     ("settings.html", include_str!("../ui/settings.html")),
+    ("newsletters.html", include_str!("../ui/newsletters.html")),
+    ("newsletter_form.html", include_str!("../ui/newsletter_form.html")),
+    ("newsletter_run.html", include_str!("../ui/newsletter_run.html")),
+    ("url_builder.html", include_str!("../ui/url_builder.html")),
+    ("url_builder_service.html", include_str!("../ui/url_builder_service.html")),
 ];
 
 pub const APP_CSS: &str = include_str!("../ui/app.css");
@@ -70,6 +75,7 @@ impl Ui {
         env.set_undefined_behavior(minijinja::UndefinedBehavior::Chainable);
         env.add_filter("dt", fmt_dt);
         env.add_filter("day", fmt_day);
+        env.add_global("asset_version", env!("CARGO_PKG_VERSION"));
         for (name, src) in TEMPLATES {
             env.add_template(name, src)?;
         }

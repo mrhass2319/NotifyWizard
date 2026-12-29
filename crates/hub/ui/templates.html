@@ -2,54 +2,95 @@
 {% block title %}Templates{% endblock %}
 {% block content %}
 {% import "macros.html" as m %}
-<div class="page-head">
-  <h1>Templates</h1>
-  <p class="muted">Built-in templates cover every app and event. Customize one to change wording or layout, then select it in a rule.</p>
+<div class="page-header">
+  <div>
+    <h1>Templates</h1>
+    <p class="subtitle">Built-in templates cover every app and event. Customize one to change wording or layout, then select it in a rule or newsletter.</p>
+  </div>
 </div>
 
-<section class="card">
-  <h2>Custom templates</h2>
+<form method="get" action="/templates" class="filter-bar" role="search">
+  <div class="field"><label for="q">Search templates</label><input id="q" name="q" type="search" value="{{ q }}" maxlength="100" placeholder="App, event or name, e.g. Radarr or health"></div>
+  <button type="submit" class="btn">{{ m.icon("search") }}Search</button>
+  {% if q %}<a class="btn btn-ghost" href="/templates">Clear</a>{% endif %}
+</form>
+
+<section aria-labelledby="custom-title">
+  <div class="section-title"><h2 id="custom-title">Your templates</h2><span class="muted small">{{ custom|length }}</span></div>
   {% if custom %}
-  <div class="table-wrap">
-  <table>
-    <thead><tr><th scope="col">Name</th><th scope="col">Based on</th><th scope="col">Updated</th></tr></thead>
-    <tbody>
+  <div class="card-grid">
     {% for t in custom %}
-    <tr><td><a href="/templates/{{ t.id }}">{{ t.name }}</a></td><td class="mono small">{{ t.based_on }}</td><td class="nowrap">{{ t.updated_at|dt }}</td></tr>
+    <article class="card template-card{% if t.slug %} tile-{{ t.slug }}{% endif %}">
+      <div class="app-tile-head">
+        {% if t.slug %}{{ m.app_icon(t.slug) }}{% else %}<span class="app-icon app-icon-generic">{{ m.icon("newsletters" if t.newsletter else "templates") }}</span>{% endif %}
+        <h3 class="app-tile-name"><a href="/templates/{{ t.id }}">{{ t.name }}</a></h3>
+      </div>
+      <p class="muted small">Based on {{ t.base_name or t.based_on }} · updated {{ t.updated_at|dt }}</p>
+      <div class="chips">
+        <span class="badge badge-accent badge-plain">Custom</span>
+        {% if t.newsletter %}<span class="badge badge-info badge-plain">Newsletter</span>{% endif %}
+        {% if t.used %}<span class="badge badge-ok badge-plain">Used by {{ t.used }} rule{{ "s" if t.used != 1 }}</span>{% endif %}
+        {% if t.versions %}<span class="chip">{{ t.versions }} version{{ "s" if t.versions != 1 }}</span>{% endif %}
+      </div>
+      <div class="actions"><a class="btn btn-small" href="/templates/{{ t.id }}">Edit</a></div>
+    </article>
     {% endfor %}
-    </tbody>
-  </table>
   </div>
+  {% elif q %}
+  <p class="muted">No custom templates match “{{ q }}”.</p>
   {% else %}
-  {{ m.empty("No custom templates", "Use “Customize” on a built-in template below to create one.") }}
+  {{ m.empty("No custom templates yet", "Pick a built-in template or preset below and choose “Customize” to create an editable copy.", none, none, "templates") }}
   {% endif %}
 </section>
 
-<section class="card">
-  <h2>Built-in templates</h2>
-  <div class="table-wrap">
-  <table>
-    <thead><tr><th scope="col">Template</th><th scope="col">App</th><th scope="col">Events</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
-    <tbody>
-    {% for b in builtins %}
-    <tr>
-      <td><a href="/templates/builtin/{{ b.key }}">{{ b.name }}</a><br><span class="mono small muted">{{ b.key }}</span></td>
-      <td>{{ b.app }}</td>
-      <td class="small">{{ b.kinds|join(", ") if b.kinds else "All" }}</td>
-      <td class="actions-cell">
-        <a class="btn btn-small" href="/templates/builtin/{{ b.key }}">Preview</a>
-        {% if can_operate %}
-        <form method="post" action="/templates/customize" class="inline-form">
-          <input type="hidden" name="_csrf" value="{{ csrf }}">
-          <input type="hidden" name="key" value="{{ b.key }}">
-          <button type="submit" class="btn btn-small">Customize</button>
-        </form>
-        {% endif %}
-      </td>
-    </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  </div>
+{% macro builtin_cards(items) %}
+<div class="card-grid">
+  {% for b in items %}
+  <article class="card template-card{% if b.slug %} tile-{{ b.slug }}{% endif %}">
+    <h3 class="app-tile-name"><a href="/templates/builtin/{{ b.key }}">{{ b.name }}</a></h3>
+    <p class="mono small muted">{{ b.key }}</p>
+    {% if b.kinds %}<div class="chips">{% for k in b.kinds[:4] %}<span class="chip">{{ k }}</span>{% endfor %}{% if b.kinds|length > 4 %}<span class="chip">+{{ b.kinds|length - 4 }}</span>{% endif %}</div>{% endif %}
+    <div class="actions">
+      <a class="btn btn-small btn-ghost" href="/templates/builtin/{{ b.key }}">Preview</a>
+      {% if can_operate %}
+      <form method="post" action="/templates/customize" class="inline-form">
+        <input type="hidden" name="_csrf" value="{{ csrf }}">
+        <input type="hidden" name="key" value="{{ b.key }}">
+        <button type="submit" class="btn btn-small">Customize</button>
+      </form>
+      {% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% endmacro %}
+
+{% if presets %}
+<section aria-labelledby="presets-title">
+  <div class="section-title"><h2 id="presets-title">Starting points</h2><span class="muted small">Generic styles that work for any app</span></div>
+  {{ builtin_cards(presets) }}
+</section>
+{% endif %}
+
+{% if newsletters %}
+<section aria-labelledby="nl-title">
+  <div class="section-title"><h2 id="nl-title">Newsletter templates</h2><a class="btn btn-small btn-ghost" href="/newsletters">Newsletters</a></div>
+  {{ builtin_cards(newsletters) }}
+</section>
+{% endif %}
+
+<section aria-labelledby="builtin-title">
+  <div class="section-title"><h2 id="builtin-title">Built-in templates by app</h2><span class="muted small">{{ builtin_count }} template{{ "s" if builtin_count != 1 }}</span></div>
+  {% for g in groups %}
+  <details class="card group-card{% if g.slug %} tile-{{ g.slug }}{% endif %}"{% if q or groups|length == 1 %} open{% endif %}>
+    <summary class="group-title">
+      {% if g.slug %}{{ m.app_icon(g.slug) }}{% else %}<span class="app-icon app-icon-generic">{{ m.icon("templates") }}</span>{% endif %}
+      <span>{{ g.name }}</span><span class="muted small">{{ g.count }}</span>
+    </summary>
+    {{ builtin_cards(g.items) }}
+  </details>
+  {% else %}
+  <p class="muted">No built-in templates match “{{ q }}”.</p>
+  {% endfor %}
 </section>
 {% endblock %}

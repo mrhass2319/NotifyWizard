@@ -4,7 +4,8 @@ use std::collections::HashMap;
 use std::num::NonZeroU32;
 use std::sync::Mutex;
 
-use argon2::password_hash::{rand_core::OsRng, PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use argon2::password_hash::phc::PasswordHash;
+use argon2::password_hash::{PasswordHasher, PasswordVerifier};
 use argon2::{Algorithm, Argon2, Params, Version};
 use axum::body::Bytes;
 use axum::extract::{FromRequest, FromRequestParts, Request};
@@ -53,9 +54,8 @@ impl PasswordCfg {
     }
 
     pub fn hash_blocking(&self, password: &str) -> anyhow::Result<String> {
-        let salt = SaltString::generate(&mut OsRng);
         self.argon()?
-            .hash_password(password.as_bytes(), &salt)
+            .hash_password(password.as_bytes())
             .map(|h| h.to_string())
             .map_err(|e| anyhow::anyhow!("argon2 hash: {e}"))
     }
@@ -91,13 +91,22 @@ pub fn password_policy(pw: &str) -> Result<(), String> {
 // ---- TOTP -----------------------------------------------------------------
 
 pub fn new_totp_secret() -> String {
-    totp_rs::Secret::generate_secret().to_encoded().to_string()
+    totp_rs::Secret::generate().to_base32()
 }
 
-pub fn totp(secret_b32: &str, account: &str) -> Option<totp_rs::TOTP> {
-    let bytes = totp_rs::Secret::Encoded(secret_b32.to_owned()).to_bytes().ok()?;
+pub fn totp(secret_b32: &str, account: &str) -> Option<totp_rs::Totp> {
+    let secret = totp_rs::Secret::try_from_base32(secret_b32).ok()?;
     let account = account.replace(':', "_");
-    totp_rs::TOTP::new(totp_rs::Algorithm::SHA1, 6, 1, 30, bytes, Some("NotifyWizard".into()), account).ok()
+    totp_rs::Builder::new()
+        .with_algorithm(totp_rs::Algorithm::SHA1)
+        .with_digits(6)
+        .with_skew(1)
+        .with_step_duration(30)
+        .with_secret(secret)
+        .with_issuer(Some("NotifyWizard"))
+        .with_account_name(account)
+        .build()
+        .ok()
 }
 
 /// Verify a TOTP code at unix time `now` (±1 step). Returns the matched time
@@ -111,7 +120,7 @@ pub fn totp_check(secret_b32: &str, code: &str, now: u64) -> Option<u64> {
     let mut matched = None;
     for off in [-30i64, 0, 30] {
         let at = now.saturating_add_signed(off);
-        if ct_eq(&t.generate(at), &code) && matched.is_none() {
+        if ct_eq(&t.generate(at).to_string(), &code) && matched.is_none() {
             matched = Some(at / 30);
         }
     }
@@ -452,6 +461,14 @@ mod tests {
     }
 
     #[test]
+    fn verifies_hashes_created_by_argon2_0_5() {
+        let legacy =
+            "$argon2id$v=19$m=19456,t=2,p=1$30h30X7P2yZO333t1jZhoA$gXi2wtSbddi7gzCVCCL78VCfXpaNK2VO94PLekGPun8";
+        assert!(verify_password_blocking(legacy, "correct horse battery"));
+        assert!(!verify_password_blocking(legacy, "correct horse batteries"));
+    }
+
+    #[test]
     fn password_hash_roundtrip() {
         let h = PasswordCfg::TESTING.hash_blocking("correct horse battery").unwrap();
         assert!(h.starts_with("$argon2id$"));
@@ -467,7 +484,7 @@ mod tests {
         let secret = new_totp_secret();
         let t = totp(&secret, "a@b.c").unwrap();
         let now = 1_800_000_000u64;
-        let code = t.generate(now);
+        let code = t.generate(now).to_string();
         let step = totp_check(&secret, &code, now).unwrap();
         assert_eq!(step, now / 30);
         assert!(totp_check(&secret, &code, now + 30).is_some());

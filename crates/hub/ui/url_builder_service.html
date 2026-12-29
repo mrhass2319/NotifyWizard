@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}{{ s.name }} · URL builder{% endblock %}
+{% block content %}
+{% import "macros.html" as m %}
+<div class="page-header">
+  {{ m.back("/url-builder", "URL builder") }}
+  <h1>{{ s.name }}</h1>
+  <p class="subtitle">
+    <span class="mono small">{{ s.example }}</span>
+    <span class="chip">tier {{ s.tier }}</span>
+    {% if s.html %}<span class="badge badge-ok">HTML</span>{% endif %}
+    {% if s.markdown %}<span class="badge badge-ok">Markdown</span>{% endif %}
+    <a href="{{ s.docs_url }}" rel="noreferrer noopener" target="_blank">Apprise documentation</a>
+  </p>
+</div>
+{% if notice %}<div class="flash flash-success" role="status">{{ notice }}</div>{% endif %}
+{% for e in general_errors %}<div class="flash flash-error" role="alert">{{ e }}</div>{% endfor %}
+
+{% if result %}
+<section class="card stack">
+  <div class="card-header"><h2>{{ m.icon("check") }} Your {{ result.service }} URL</h2></div>
+  <p class="mono break">{{ result.redacted }}</p>
+  <p class="small muted">Connects to: {% for h in result.hosts %}<span class="chip">{{ h }}</span>{% else %}—{% endfor %}</p>
+  <details>
+    <summary>Reveal the full URL (contains secrets)</summary>
+    <label for="full-url" class="sr-only">Full URL</label>
+    <textarea id="full-url" class="code-block mono" rows="3" readonly>{{ result.url }}</textarea>
+    <p class="hint small muted">Select the text and copy it. This page is never cached.</p>
+  </details>
+  {% if can_operate %}
+  <form method="post" action="/destinations" class="form-row">
+    <input type="hidden" name="_csrf" value="{{ csrf }}">
+    <input type="hidden" name="kind" value="apprise">
+    <input type="hidden" name="url" value="{{ result.url }}">
+    <input type="hidden" name="enabled" value="1">
+    <div class="field"><label for="dest-name">Destination name</label><input id="dest-name" name="name" required maxlength="100" value="{{ result.name }}"></div>
+    <button type="submit" class="btn btn-primary">Create destination from this URL</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
+<div class="split">
+<form method="post" action="/url-builder/{{ s.id }}" class="card stack" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <input type="hidden" name="action" value="build">
+  <div class="card-header"><h2>Fields</h2></div>
+  {% if s.schemas|length > 1 %}
+  <div class="field"><label for="schema">Scheme</label>
+    <select id="schema" name="schema">{% for x in s.schemas %}<option value="{{ x }}"{% if x == schema %} selected{% endif %}>{{ x }}://</option>{% endfor %}</select>
+    <p class="hint small muted">Schemes ending in “s” use HTTPS/TLS where the service supports both.</p></div>
+  {% else %}<input type="hidden" name="schema" value="{{ schema }}">{% endif %}
+  {% for f in fields %}
+  <div class="field">
+    <label for="{{ f.key }}">{{ f.label }} <span class="mono small muted">{{ "{" ~ f.name ~ "}" }}</span></label>
+    <input id="{{ f.key }}" name="{{ f.key }}" required maxlength="{{ max_field }}" value="{{ f.value }}"
+      {% if f.secret %}type="password" autocomplete="off"{% else %}type="text"{% endif %}
+      {% if f.error %}aria-invalid="true" aria-describedby="{{ f.key }}-err"{% endif %}
+      {% if f.host %}placeholder="host.example.com[:port]"{% endif %} spellcheck="false">
+    {% if f.error %}<p class="hint error" id="{{ f.key }}-err">{{ f.error }}</p>{% endif %}
+    {% if f.secret %}<p class="hint small muted">Secret: never stored until you create a destination, and never shown again after building.</p>{% endif %}
+  </div>
+  {% endfor %}
+  <fieldset class="group">
+    <legend>Options</legend>
+    <div class="form-grid">
+      <div class="field"><label for="format">Message format</label>
+        <select id="format" name="format"><option value="">Service default</option>{% for x in formats %}<option{% if x == format %} selected{% endif %}>{{ x }}</option>{% endfor %}</select>
+        {% if format_error %}<p class="hint error">{{ format_error }}</p>{% endif %}</div>
+      <div class="field"><label for="overflow">Long messages</label>
+        <select id="overflow" name="overflow"><option value="">Service default</option>{% for x in overflows %}<option{% if x == overflow %} selected{% endif %}>{{ x }}</option>{% endfor %}</select>
+        {% if overflow_error %}<p class="hint error">{{ overflow_error }}</p>{% endif %}</div>
+    </div>
+    <div class="field"><label for="extra">Extra query parameters (one <span class="mono">key=value</span> per line)</label>
+      <textarea id="extra" name="extra" rows="3" maxlength="1024" spellcheck="false" placeholder="priority=high">{{ extra }}</textarea>
+      {% if extra_error %}<p class="hint error">{{ extra_error }}</p>{% endif %}
+      <p class="hint small muted">See the documentation for the parameters this service supports.</p></div>
+  </fieldset>
+  <p><button type="submit" class="btn btn-primary">Build URL</button></p>
+</form>
+
+<form method="post" action="/url-builder/{{ s.id }}" class="card stack" autocomplete="off">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <input type="hidden" name="action" value="parse">
+  <div class="card-header"><h2>Paste an existing URL to edit</h2></div>
+  <label for="paste">Existing {{ s.name }} URL</label>
+  <textarea id="paste" name="paste" rows="4" maxlength="2048" spellcheck="false" placeholder="{{ s.example }}"></textarea>
+  {% if paste_error %}<p class="hint error" role="alert">{{ paste_error }}</p>{% endif %}
+  <p class="hint small muted">The URL is only used to fill in the fields above; it is not stored.</p>
+  <p><button type="submit" class="btn">Fill fields from URL</button></p>
+</form>
+</div>
+{% endblock %}

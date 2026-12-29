@@ -4,7 +4,7 @@
 {% import "macros.html" as m %}
 <div class="page-head">
   <p><a href="/connections">← Connections</a></p>
-  <h1>{{ ("Edit " ~ source.name) if source.id else "Add source" }}</h1>
+  <h1>{% if icon %}<img class="app-icon" src="{{ icon }}" alt="" width="24" height="24"> {% endif %}{{ ("Edit " ~ source.name) if source.id else "Add source" }}</h1>
 </div>
 {% if error %}<div class="flash flash-error" role="alert">{{ error }}</div>{% endif %}
 
@@ -51,6 +51,7 @@
     <label><input type="checkbox" name="webhook_enabled" value="1"{% if source.webhook_enabled %} checked{% endif %}> Receive webhooks</label>
     <label><input type="checkbox" name="poll_enabled" value="1"{% if source.poll_enabled %} checked{% endif %}> Poll the API (health, queue, history)</label>
     <label><input type="checkbox" name="apprise_ingest_enabled" value="1"{% if source.apprise_ingest_enabled %} checked{% endif %}> Accept Apprise-compatible notifications</label>
+    {% if not caps or caps.ntfy %}<label><input type="checkbox" name="ntfy_ingest_enabled" value="1"{% if source.ntfy_ingest_enabled %} checked{% endif %}> Accept ntfy publishes (uses the ingest key as access token)</label>{% endif %}
   </div>
 
   <label for="poll_interval_secs">Poll interval (seconds)</label>
@@ -68,12 +69,24 @@
     {{ m.badge("yes" if source.flags.api_key else "muted", "API key " ~ ("set" if source.flags.api_key else "not set")) }}
     {{ m.badge("yes" if source.flags.webhook else "muted", "webhook credentials " ~ ("set" if source.flags.webhook else "not set")) }}
     {{ m.badge("yes" if source.flags.ingest else "muted", "ingest key " ~ ("set" if source.flags.ingest else "not set")) }}
+    {% if caps and caps.login %}{{ m.badge("yes" if source.flags.login else "muted", "login " ~ ("set" if source.flags.login else "not set")) }}{% endif %}
   </p>
   {% endif %}
 
   <label for="api_key">API key</label>
   <input id="api_key" name="api_key" type="password" autocomplete="off" maxlength="512" placeholder="{{ '(unchanged)' if source.flags.api_key else '' }}">
   <p class="help">Used read-only for polling. In *Arr apps: Settings → General → Security → API Key.</p>
+
+  {% if not caps or caps.login %}
+  <fieldset class="sub">
+    <legend>Application login</legend>
+    <p class="help">For apps that authenticate with a username and password (qBittorrent WebUI, JDownloader). Never shown again after saving.</p>
+    <div class="grid-2 tight">
+      <div><label for="login_username">Username</label><input id="login_username" name="login_username" autocomplete="off" maxlength="128"></div>
+      <div><label for="login_password">Password</label><input id="login_password" name="login_password" type="password" autocomplete="off" maxlength="256"></div>
+    </div>
+  </fieldset>
+  {% endif %}
 
   <fieldset class="sub">
     <legend>Webhook credentials</legend>
@@ -113,8 +126,25 @@
       <li>Webhook: {{ m.badge("yes" if caps.webhook else "muted", "supported" if caps.webhook else "not supported") }}</li>
       <li>Polling: {{ m.badge("yes" if caps.poll else "muted", "supported" if caps.poll else "not supported") }}</li>
       <li>Apprise ingest: {{ m.badge("yes" if caps.ingest else "muted", "supported" if caps.ingest else "not supported") }}</li>
+      <li>ntfy ingest: {{ m.badge("yes" if caps.ntfy else "muted", "supported" if caps.ntfy else "not supported") }}</li>
+      <li>Newsletter: {{ m.badge("yes" if caps.newsletter else "muted", "supported" if caps.newsletter else "not supported") }}</li>
     </ul>
     {% if caps.events %}<details><summary>Event kinds ({{ caps.events|length }})</summary><p class="small">{{ caps.events|join(", ") }}</p></details>{% endif %}
+  </section>
+  {% endif %}
+  {% if source.id %}
+  <section class="card">
+    <h2>Health</h2>
+    <p>{{ m.badge(source.health.level, source.health.label) if source.health else m.badge("unknown", "no report yet") }}
+      {% if source.version %}<span class="small muted">version {{ source.version }}</span>{% endif %}
+      {% if source.status_at %}<span class="small muted">· last seen {{ source.status_at|dt }}</span>{% endif %}</p>
+    {% if source.health and source.health.checks %}
+    <ul class="plain health-list">
+      {% for c in source.health.checks %}
+      <li>{{ m.badge(c.level) }} <strong>{{ c.source }}</strong> {{ c.message }}{% if c.wiki_url %} <a href="{{ c.wiki_url }}" rel="noreferrer noopener" target="_blank">wiki</a>{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% elif source.health %}<p class="muted small">No health issues reported.</p>{% endif %}
   </section>
   {% endif %}
   {% if source.id and can_operate %}

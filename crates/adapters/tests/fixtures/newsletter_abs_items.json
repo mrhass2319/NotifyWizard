@@ -1,0 +1,11 @@
+{"results": [
+  {"id": "li_1", "addedAt": 1741000000000, "mediaType": "book",
+   "media": {"numAudioFiles": 12, "duration": 36000.5, "tags": ["Favourites"],
+     "metadata": {"title": "Project Hail Mary", "authorName": "Andy Weir", "narratorName": "Ray Porter",
+       "publishedYear": "2021", "genres": ["Science Fiction"], "isbn": "978-0593135204", "description": "<p>A lone astronaut&nbsp;must save the earth.</p>"}}},
+  {"id": "li_2", "addedAt": 1741100000000, "mediaType": "book",
+   "media": {"numAudioFiles": 0, "ebookFile": {"ino": "1"},
+     "metadata": {"title": "The Hobbit", "authorName": "J.R.R. Tolkien", "genres": ["Fantasy"], "asin": "B007978NPG"}}},
+  {"id": "li_3", "addedAt": 1600000000000, "mediaType": "book",
+   "media": {"numAudioFiles": 3, "metadata": {"title": "Too Old"}}}
+], "total": 3, "limit": 100, "page": 0}

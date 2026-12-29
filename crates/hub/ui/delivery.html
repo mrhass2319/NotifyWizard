@@ -2,10 +2,12 @@
 {% block title %}Delivery{% endblock %}
 {% block content %}
 {% import "macros.html" as m %}
-<div class="page-head">
-  <p><a href="/deliveries?day={{ d.day }}">← Deliveries</a></p>
-  <h1>Delivery {{ m.badge(d.status) }}</h1>
-  <p class="mono small muted">{{ d.id }}</p>
+<div class="page-header">
+  <div>
+    {{ m.back("/deliveries?day=" ~ d.day, "Deliveries") }}
+    <h1>{% if event %}{{ event.title }}{% else %}Delivery{% endif %} {{ m.badge(d.status) }}</h1>
+    <p class="subtitle mono small">{{ d.id }}</p>
+  </div>
 </div>
 <div class="grid-2">
   <section class="card">
@@ -23,7 +25,7 @@
     {% if d.replayable and can_operate %}
     <form method="post" action="/deliveries/{{ d.day }}/{{ d.id }}/replay">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
-      <button type="submit" class="btn btn-primary">Replay delivery</button>
+      <button type="submit" class="btn btn-primary">{{ m.icon("play") }}Replay delivery</button>
       <p class="help">{% if d.status == "unknown" %}The previous attempt may have been delivered; replaying could send a duplicate.{% else %}Queues a fresh attempt.{% endif %}</p>
     </form>
     {% endif %}
@@ -49,7 +51,7 @@
 <section class="card">
   <h2>Provider events</h2>
   {% if events %}
-  <ul class="timeline">{% for e in events %}<li><span class="nowrap muted small">{{ e.at|dt }}</span> {{ e.msg }}</li>{% endfor %}</ul>
+  <ul class="timeline feed">{% for e in events %}<li><span class="nowrap muted small">{{ e.at|dt }}</span> {{ e.msg }}</li>{% endfor %}</ul>
   {% else %}<p class="muted">No provider events recorded.</p>{% endif %}
 </section>
 {% endblock %}

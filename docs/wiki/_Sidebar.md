@@ -8,8 +8,11 @@
 
 **🔌 Using NotifyWizard**
 - [Connecting Apps](Connecting-Apps)
+- [ntfy-compatible Ingest](ntfy-Ingest)
 - [Destinations](Destinations)
+- [URL Builder](URL-Builder)
 - [Rules and Templates](Rules-and-Templates)
+- [Newsletters](Newsletters)
 
 **🛡️ Running it**
 - [Security Model](Security-Model)

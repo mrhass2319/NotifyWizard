@@ -266,7 +266,9 @@ fn apprise_ingest_mapping() {
 fn capabilities_are_consistent() {
     for app in AppKind::ALL {
         let c = adapters::capabilities(app);
-        assert!(c.poll);
+        // Custom is ingest-only (Apprise/ntfy); everything else can be polled.
+        assert_eq!(c.poll, app != AppKind::Custom);
+        assert!(c.poll || c.apprise_ingest || c.ntfy_ingest);
         assert!(!c.events.is_empty());
         assert_eq!(
             c.webhook,

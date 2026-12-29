@@ -183,7 +183,7 @@ pub async fn totp_page(State(state): State<AppState>, headers: HeaderMap) -> App
     let enroll = p.enroll_secret.as_ref().map(|s| {
         context! {
             secret => s,
-            url => auth::totp(s, &user.email).map(|t| t.get_url()).unwrap_or_default(),
+            url => auth::totp(s, &user.email).and_then(|t| t.to_url().ok()).unwrap_or_default(),
         }
     });
     Ok(with_cookie(public_page(&state, "totp.html", context! { csrf => pre, enroll => enroll })?, cookie))
@@ -210,7 +210,7 @@ pub async fn totp_submit(State(state): State<AppState>, f: PublicForm) -> AppRes
     let ok = step.map(|s| state.limiters.accept_totp_step(&user.id, s)).unwrap_or(false);
     if !ok || user.disabled {
         let enroll = p.enroll_secret.as_ref().map(|s| {
-            context! { secret => s, url => auth::totp(s, &user.email).map(|t| t.get_url()).unwrap_or_default() }
+            context! { secret => s, url => auth::totp(s, &user.email).and_then(|t| t.to_url().ok()).unwrap_or_default() }
         });
         let mut res = public_page(
             &state,

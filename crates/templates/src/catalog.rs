@@ -102,6 +102,31 @@ pub mod fields {
     /// FIELDS (recyclarr): `instance`, `cf_created`, `cf_updated`,
     /// `profiles_updated`, plus generic `message`.
     pub const RECYCLARR: &[&str] = &["instance", "cf_created", "cf_updated", "profiles_updated"];
+    /// FIELDS (qbittorrent): `name`, `category`, `tags`, `size_bytes`, `ratio`,
+    /// `tracker` (host only), `state`, `eta`, `count`, `items`, `app_url`, plus
+    /// generic `message`. Never save paths.
+    pub const QBITTORRENT: &[&str] =
+        &["name", "category", "tags", "size_bytes", "ratio", "tracker", "state", "eta", "count", "items", "app_url"];
+    /// FIELDS (slskd): `username`, `filename` (base name only), `files_count`,
+    /// `size_bytes`, `count`, `items`, `app_url`, plus generic `message`.
+    pub const SLSKD: &[&str] = &["username", "filename", "files_count", "size_bytes", "count", "items", "app_url"];
+    /// FIELDS (jdownloader): `package`, `name`, `files_count`, `size_bytes`,
+    /// `host`, `count`, `items`, plus generic `message`.
+    pub const JDOWNLOADER: &[&str] = &["package", "name", "files_count", "size_bytes", "host", "count", "items"];
+    /// FIELDS (questarr): `game`, `platform`, `year`, `request_user`, `quality`,
+    /// `size_bytes`, `indexer`, `download_client`, `app_url`, `poster_url`, plus generic `message`.
+    pub const QUESTARR: &[&str] = &[
+        "game",
+        "platform",
+        "year",
+        "request_user",
+        "quality",
+        "size_bytes",
+        "indexer",
+        "download_client",
+        "app_url",
+        "poster_url",
+    ];
 }
 
 #[derive(Clone, Copy)]
@@ -203,6 +228,32 @@ const RECYCLARR: &[Row] = &[
     r("Profiles updated", "profiles_updated"),
     DETAILS,
 ];
+const QBIT: &[Row] = &[
+    r("Torrent", "name"),
+    r("Category", "category"),
+    r("Tags", "tags"),
+    SIZE,
+    r("Ratio", "ratio"),
+    r("Tracker", "tracker"),
+    r("State", "state"),
+    r("ETA", "eta"),
+    DETAILS,
+];
+const SLSKD_ROWS: &[Row] =
+    &[r("File", "filename"), r("From user", "username"), r("Files", "files_count"), SIZE, DETAILS];
+const JD_ROWS: &[Row] =
+    &[r("Package", "package"), r("File", "name"), r("Files", "files_count"), SIZE, r("Host", "host"), DETAILS];
+const QUESTARR_ROWS: &[Row] = &[
+    r("Game", "game"),
+    r("Platform", "platform"),
+    r("Year", "year"),
+    QUALITY,
+    SIZE,
+    INDEXER,
+    CLIENT,
+    r("Requested by", "request_user"),
+    DETAILS,
+];
 const GENERIC: &[Row] = &[
     DETAILS,
     r("Check", "health_type"),
@@ -278,6 +329,44 @@ fn specs() -> Vec<Spec> {
         spec!(Recyclarr, SyncCompleted, "Sync completed{% if event.fields.instance %}: {{ event.fields.instance }}{% endif %}", RECYCLARR),
         spec!(Recyclarr, SyncFailed, "Sync failed{% if event.fields.instance %}: {{ event.fields.instance }}{% endif %}", RECYCLARR),
     ];
+    for (app, rows, noun) in [
+        (AppKind::Qbittorrent, QBIT, "Torrent"),
+        (AppKind::Slskd, SLSKD_ROWS, "Download"),
+        (AppKind::Jdownloader, JD_ROWS, "Package"),
+    ] {
+        for (kind, subject) in [
+            (EventKind::DownloadAdded, format!("{noun} added: ")),
+            (EventKind::DownloadCompleted, format!("{noun} completed: ")),
+            (EventKind::DownloadFailed, format!("{noun} failed: ")),
+        ] {
+            v.push(Spec { app, kind, subject: s(&subject, ""), rows });
+        }
+        v.push(Spec {
+            app,
+            kind: EventKind::QueueStalled,
+            subject: "{{ event.fields.count|default('Some') }} stalled downloads".into(),
+            rows: DIGEST,
+        });
+        v.push(Spec {
+            app,
+            kind: EventKind::HealthIssue,
+            subject: "Health issue: {{ event.title }}".into(),
+            rows: HEALTH,
+        });
+    }
+    for (kind, verb) in [
+        (EventKind::MediaAdded, "Game added: "),
+        (EventKind::Grab, "Grabbed: "),
+        (EventKind::DownloadAdded, "Download started: "),
+        (EventKind::DownloadCompleted, "Downloaded: "),
+        (EventKind::Imported, "Imported: "),
+        (EventKind::DownloadFailed, "Download failed: "),
+        (EventKind::RequestCreated, "New request: "),
+        (EventKind::HealthIssue, "Health issue: "),
+    ] {
+        let rows = if kind == EventKind::HealthIssue { HEALTH } else { QUESTARR_ROWS };
+        v.push(Spec { app: AppKind::Questarr, kind, subject: s(verb, ""), rows });
+    }
     for app in [AppKind::WhisparrV2, AppKind::WhisparrEros] {
         // Discreet: the subject never contains the title, even when allowed.
         v.push(Spec { app, kind: EventKind::Imported, subject: "New item imported".into(), rows: WHISPARR });
@@ -298,7 +387,7 @@ fn specs() -> Vec<Spec> {
 }
 
 fn concat_subject(verb: &str, suffix: &str) -> String {
-    format!("{verb}{{{{ event.title }}}}{suffix}")
+    format!("{verb}{{{{ event.title|truncate(120) }}}}{suffix}")
 }
 
 fn value_expr(row: &Row) -> String {
@@ -308,70 +397,122 @@ fn value_expr(row: &Row) -> String {
     }
 }
 
-const TD_LABEL: &str = "padding:4px 12px 4px 0;color:#6b7280;vertical-align:top;width:35%;";
-const TD_VALUE: &str = "padding:4px 0;color:#111827;vertical-align:top;";
-
 fn footer_text() -> &'static str {
     "{{ event.app_name }}{% if event.source_name %} ({{ event.source_name }}){% endif %} · {{ event.occurred_at|datetimeformat }}"
 }
 
-/// Build all four parts from a row list.
-fn build_set(subject: &str, rows: &[Row], poster: bool) -> TemplateSet {
-    let mut text = String::from("{{ event.title }}\n{% if event.summary %}\n{{ event.summary }}\n{% endif %}\n\n");
-    let mut md = String::from("**{{ event.title }}**\n{% if event.summary %}\n{{ event.summary }}\n{% endif %}\n\n");
-    let mut html = String::from(
-        "<h1 style=\"margin:0 0 8px 0;font-size:20px;line-height:1.3;color:#111827;\">{{ event.title }}</h1>\n\
-{% if event.summary %}\n<p style=\"margin:0 0 16px 0;color:#374151;\">{{ event.summary }}</p>\n{% endif %}\n",
-    );
-    if poster {
-        html.push_str(
-            "{% if event.fields.poster_url %}\n<p style=\"margin:0 0 16px 0;\"><img src=\"{{ event.fields.poster_url }}\" \
-alt=\"{{ event.title }}\" width=\"120\" style=\"max-width:120px;border-radius:4px;\"></p>\n{% endif %}\n",
-        );
+/// Visual style of a generated template.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Style {
+    /// Summary, message, poster + fact panel, item list.
+    Card,
+    /// Summary, message and item list only.
+    Minimal,
+    /// One dense line of facts.
+    Compact,
+}
+
+const P_SUMMARY: &str =
+    "{% if event.summary %}\n<p class=\"nw-muted\" style=\"margin:0 0 14px 0;font-size:15px;color:#475569;\">\
+{{ event.summary|truncate(300) }}</p>\n{% endif %}\n";
+const P_MESSAGE: &str =
+    "{% if event.fields.message %}\n<p style=\"margin:0 0 14px 0;\">{{ event.fields.message|truncate(600) }}</p>\n\
+{% endif %}\n";
+const ITEMS_HTML: &str = "{% if event.fields.items %}\n<ul style=\"margin:14px 0 0 0;padding:0 0 0 20px;\">\n\
+{% for item in event.fields.items %}\n{% if loop.index <= 10 %}\n<li style=\"margin:0 0 4px 0;\">{{ item|truncate(160) }}</li>\n\
+{% elif loop.index == 11 %}\n<li class=\"nw-muted\" style=\"color:#64748b;\">…and more</li>\n{% endif %}\n{% endfor %}\n</ul>\n{% endif %}\n";
+const ITEMS_TEXT: &str =
+    "{% if event.fields.items %}\n\n{% for item in event.fields.items %}\n{% if loop.index <= 10 %}\n\
+- {{ item|truncate(160) }}\n{% elif loop.index == 11 %}\n- …and more\n{% endif %}\n{% endfor %}\n{% endif %}\n";
+
+fn cell_html(row: &Row) -> String {
+    let val = value_expr(row);
+    match row.fmt {
+        Fmt::Link => format!("<a href=\"{{{{ {val} }}}}\">{{{{ {val}|truncate(60) }}}}</a>"),
+        _ => format!("{{{{ {val}|truncate(160) }}}}"),
     }
-    html.push_str("<table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width:100%;font-size:14px;\">\n");
-    for row in rows {
-        let cond = format!("{{% if event.fields.{} %}}\n", row.field);
+}
+
+/// Build all four parts from a row list.
+fn build_set(subject: &str, rows: &[Row], poster: bool, style: Style) -> TemplateSet {
+    let facts: Vec<&Row> = rows.iter().filter(|r| r.field != "message").collect();
+    let mut text = String::from("{{ event.title }}\n{% if event.summary %}\n{{ event.summary }}\n{% endif %}\n");
+    text.push_str("{% if event.fields.message %}\n\n{{ event.fields.message|truncate(600) }}\n{% endif %}\n\n");
+    let mut md = String::from("**{{ event.title }}**\n{% if event.summary %}\n_{{ event.summary }}_\n{% endif %}\n");
+    md.push_str("{% if event.fields.message %}\n\n{{ event.fields.message|truncate(600) }}\n{% endif %}\n\n");
+    for row in &facts {
         let val = value_expr(row);
-        text.push_str(&cond);
-        text.push_str(&format!("{}: {{{{ {val} }}}}\n{{% endif %}}\n", row.label));
-        md.push_str(&cond);
-        md.push_str(&format!("- **{}:** {{{{ {val} }}}}\n{{% endif %}}\n", row.label));
-        html.push_str(&cond);
-        let cell = match row.fmt {
-            Fmt::Link => format!("<a href=\"{{{{ {val} }}}}\" style=\"color:#2563eb;\">{{{{ {val} }}}}</a>"),
-            _ => format!("{{{{ {val} }}}}"),
-        };
-        html.push_str(&format!(
-            "<tr><td style=\"{TD_LABEL}\">{}</td><td style=\"{TD_VALUE}\">{cell}</td></tr>\n{{% endif %}}\n",
-            row.label
+        let trunc = if matches!(row.fmt, Fmt::Link) { "" } else { "|truncate(160)" };
+        text.push_str(&format!(
+            "{{% if event.fields.{} %}}\n{}: {{{{ {val}{trunc} }}}}\n{{% endif %}}\n",
+            row.field, row.label
+        ));
+        md.push_str(&format!(
+            "{{% if event.fields.{} %}}\n**{}:** {{{{ {val}{trunc} }}}}\n{{% endif %}}\n",
+            row.field, row.label
         ));
     }
-    html.push_str("</table>\n");
-
-    let items_text = "{% if event.fields.items %}\n\n{% for item in event.fields.items %}\n- {{ item }}\n{% endfor %}\n{% endif %}\n";
-    text.push_str(items_text);
-    md.push_str(items_text);
-    html.push_str(
-        "{% if event.fields.items %}\n<ul style=\"margin:12px 0 0 0;padding:0 0 0 20px;\">\n{% for item in event.fields.items %}\n\
-<li>{{ item }}</li>\n{% endfor %}\n</ul>\n{% endif %}\n",
-    );
-
-    text.push_str("{% if event.fields.app_url %}\n\nOpen: {{ event.fields.app_url }}\n{% endif %}\n\n-- \n");
+    text.push_str(ITEMS_TEXT);
+    md.push_str(ITEMS_TEXT);
+    text.push_str("{% if event.fields.app_url %}\n\nOpen: {{ event.fields.app_url }}\n{% endif %}\n\n— ");
     text.push_str(footer_text());
     md.push_str(
         "{% if event.fields.app_url %}\n\n[Open in {{ event.app_name }}]({{ event.fields.app_url }})\n{% endif %}\n\n_",
     );
     md.push_str(footer_text());
     md.push('_');
-    html.push_str(
-        "{% if event.fields.app_url %}\n<p style=\"margin:20px 0 0 0;\"><a href=\"{{ event.fields.app_url }}\" \
-style=\"display:inline-block;padding:10px 16px;background-color:{{ event.severity|severity_color }};color:#ffffff;\
-text-decoration:none;border-radius:6px;font-weight:bold;\">Open in {{ event.app_name }}</a></p>\n{% endif %}\n",
-    );
-    html.push_str("<p style=\"margin:20px 0 0 0;font-size:12px;color:#6b7280;\">");
-    html.push_str(footer_text());
-    html.push_str("</p>\n");
+
+    let mut html = String::from(P_SUMMARY);
+    html.push_str(P_MESSAGE);
+    let any_fact = facts.iter().map(|r| format!("event.fields.{}", r.field)).collect::<Vec<_>>().join(" or ");
+    match style {
+        Style::Card if !facts.is_empty() => {
+            let poster_cond = if poster { "images and event.fields.poster_url" } else { "false" };
+            html.push_str(&format!("{{% if {any_fact} or ({poster_cond}) %}}\n"));
+            html.push_str(
+                "<table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width:100%;\"><tr>\n",
+            );
+            if poster {
+                html.push_str(
+                    "{% if images and event.fields.poster_url %}\n<td class=\"nw-col\" width=\"112\" valign=\"top\" \
+style=\"width:112px;padding:0 16px 12px 0;\"><img src=\"{{ event.fields.poster_url }}\" alt=\"{{ event.title|truncate(80) }}\" \
+width=\"112\" style=\"display:block;width:112px;max-width:112px;height:auto;border-radius:8px;\"></td>\n{% endif %}\n",
+                );
+            }
+            html.push_str(
+                "<td class=\"nw-col\" valign=\"top\">\n<table class=\"nw-panel\" width=\"100%\" cellpadding=\"0\" \
+cellspacing=\"0\" border=\"0\" style=\"width:100%;background-color:#f8fafc;border-radius:10px;\"><tr><td style=\"padding:6px 16px;\">\n\
+<table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"width:100%;font-size:14px;\">\n",
+            );
+            for row in &facts {
+                html.push_str(&format!(
+                    "{{% if event.fields.{f} %}}\n<tr><td class=\"nw-muted\" style=\"padding:7px 12px 7px 0;font-size:13px;\
+color:#64748b;vertical-align:top;white-space:nowrap;\">{label}</td><td style=\"padding:7px 0;font-weight:600;vertical-align:top;\
+text-align:right;word-break:break-word;\">{cell}</td></tr>\n{{% endif %}}\n",
+                    f = row.field,
+                    label = row.label,
+                    cell = cell_html(row),
+                ));
+            }
+            html.push_str("</table>\n</td></tr></table>\n</td></tr></table>\n{% endif %}\n");
+        }
+        Style::Compact if !facts.is_empty() => {
+            html.push_str(&format!(
+                "{{% if {any_fact} %}}\n<p class=\"nw-muted\" style=\"margin:0;font-size:13px;line-height:1.8;color:#64748b;\">\n"
+            ));
+            for row in &facts {
+                html.push_str(&format!(
+                    "{{% if event.fields.{f} %}}\n<span style=\"white-space:nowrap;\">{label}: <strong>{cell}</strong></span>&ensp;\n{{% endif %}}\n",
+                    f = row.field,
+                    label = row.label,
+                    cell = cell_html(row),
+                ));
+            }
+            html.push_str("</p>\n{% endif %}\n");
+        }
+        _ => {}
+    }
+    html.push_str(ITEMS_HTML);
 
     TemplateSet { subject: format!("[{{{{ event.app_name }}}}] {subject}"), text, markdown: Some(md), html: Some(html) }
 }
@@ -397,7 +538,7 @@ pub(crate) fn generic(kind: EventKind) -> BuiltinTemplate {
         name,
         app: None,
         kinds: vec![kind],
-        set: build_set(subject, rows, false),
+        set: build_set(subject, rows, false, Style::Card),
     }
 }
 
@@ -408,7 +549,7 @@ fn from_spec(spec: &Spec) -> BuiltinTemplate {
         name: format!("{}: {}", spec.app.display_name(), spec.kind.label()),
         app: Some(spec.app),
         kinds: vec![spec.kind],
-        set: build_set(&spec.subject, spec.rows, poster),
+        set: build_set(&spec.subject, spec.rows, poster, Style::Card),
     }
 }
 
@@ -420,4 +561,31 @@ pub(crate) fn all() -> Vec<BuiltinTemplate> {
     let mut out: Vec<BuiltinTemplate> = EventKind::ALL.into_iter().map(generic).collect();
     out.extend(specs().iter().map(from_spec));
     out
+}
+
+/// Generic starting points for the template editor (`preset.*`).
+pub(crate) fn presets() -> Vec<BuiltinTemplate> {
+    let subject = "{{ event.kind_label }}: {{ event.title|truncate(120) }}";
+    let mk = |key: &str, name: &str, set: TemplateSet| BuiltinTemplate {
+        key: format!("preset.{key}"),
+        name: name.to_owned(),
+        app: None,
+        kinds: EventKind::ALL.to_vec(),
+        set,
+    };
+    let plain = TemplateSet {
+        subject: format!("[{{{{ event.app_name }}}}] {subject}"),
+        text: "{{ event.title }}\n{% if event.summary %}\n{{ event.summary }}\n{% endif %}\n\
+{% if event.fields.message %}\n\n{{ event.fields.message|truncate(600) }}\n{% endif %}\n\n— "
+            .to_owned()
+            + footer_text(),
+        markdown: None,
+        html: None,
+    };
+    vec![
+        mk("card", "Card: summary, poster and fact panel", build_set(subject, GENERIC, true, Style::Card)),
+        mk("minimal", "Minimal: title, summary and message", build_set(subject, GENERIC, false, Style::Minimal)),
+        mk("compact", "Compact: one dense line of facts", build_set(subject, GENERIC, false, Style::Compact)),
+        mk("plain_text", "Plain text (HTML generated from text)", plain),
+    ]
 }

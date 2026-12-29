@@ -1,16 +1,18 @@
-<!doctype html>
+{% import "macros.html" as mm %}<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="same-origin">
+<meta name="color-scheme" content="dark light">
 <title>{% block title %}{% endblock %} · NotifyWizard</title>
-<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/app.css?v={{ asset_version }}">
 {% block head %}{% endblock %}
 </head>
 <body class="public">
-<main class="auth-card card" id="main">
-  <div class="brand brand-center"><span class="logo" aria-hidden="true">◆</span> <span class="brand-name">NotifyWizard</span></div>
+{{ mm.sprite() }}
+<main class="auth-card" id="main">
+  <div class="brand brand-center"><span class="logo" aria-hidden="true"><svg class="i"><use href="#i-logo"></use></svg></span> <span class="brand-name">NotifyWizard</span></div>
   {% if flash %}<div class="flash flash-{{ flash.kind }}" role="status">{{ flash.msg }}</div>{% endif %}
   {% if error %}<div class="flash flash-error" role="alert">{{ error }}</div>{% endif %}
   {% block content %}{% endblock %}

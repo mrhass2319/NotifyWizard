@@ -2,11 +2,11 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rand::Rng;
 use sha2::{Digest, Sha256};
-use shared_types::PollState;
+use shared_types::{HealthCheck, PollState};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
@@ -15,6 +15,35 @@ use crate::queue::EventSink;
 
 pub const POLL_STATE_COLLECTION: &str = "connector/poll_state";
 pub const MIN_INTERVAL_SECS: u64 = 30;
+/// Health endpoints are queried at most this often per source.
+pub const HEALTH_INTERVAL: Duration = Duration::from_secs(300);
+const HEALTH_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Last health result per source; refreshed at most every [`HEALTH_INTERVAL`].
+#[derive(Default)]
+pub struct HealthCache {
+    checked_at: Option<Instant>,
+    checks: Vec<HealthCheck>,
+}
+
+impl HealthCache {
+    fn due(&self) -> bool {
+        self.checked_at.is_none_or(|t| t.elapsed() >= HEALTH_INTERVAL)
+    }
+
+    /// Refresh if due; on failure the previous checks are kept.
+    pub async fn refresh(&mut self, client: &reqwest::Client, spec: &adapters::SourceSpec) -> &[HealthCheck] {
+        if self.due() {
+            self.checked_at = Some(Instant::now());
+            match tokio::time::timeout(HEALTH_TIMEOUT, adapters::health(client, spec)).await {
+                Ok(Ok(checks)) => self.checks = checks,
+                Ok(Err(e)) => tracing::debug!(source_id = %spec.id, error = %e, "health check failed"),
+                Err(_) => tracing::debug!(source_id = %spec.id, "health check timed out"),
+            }
+        }
+        &self.checks
+    }
+}
 
 /// Persistence for poll state (trait so tests can avoid the store).
 #[async_trait::async_trait]
@@ -77,6 +106,8 @@ pub fn spec_for(src: &ActiveSource) -> anyhow::Result<adapters::SourceSpec> {
         app: src.cfg.app,
         base_url,
         api_key: src.secrets.api_key.clone(),
+        username: src.secrets.username.clone(),
+        password: src.secrets.password.clone(),
     })
 }
 
@@ -89,10 +120,13 @@ pub async fn poll_once(
     sink: &dyn EventSink,
     states: &dyn StateStore,
     registry: &Registry,
+    health: &mut HealthCache,
 ) {
     let mut next = state.clone();
     match adapters::poll(client, spec, &mut next).await {
-        Ok(result) => {
+        Ok(mut result) => {
+            result.status.reachable = true;
+            result.status.health = health.refresh(client, spec).await.to_vec();
             let count = result.events.len();
             if let Err(e) = sink.enqueue(result.events).await {
                 tracing::error!(source_id = %spec.id, error = %e, "failed to queue polled events; will retry next cycle");
@@ -110,7 +144,7 @@ pub async fn poll_once(
         }
         Err(e) => {
             tracing::warn!(source_id = %spec.id, error = %e, "poll failed");
-            registry.record_poll_error(&spec.id, e.to_string());
+            registry.record_poll_error(&spec.id, crate::newsletter::sanitize_error(&e));
         }
     }
 }
@@ -127,7 +161,7 @@ async fn run_source(
         Ok(v) => v,
         Err(e) => {
             tracing::warn!(source_id = %id, error = %e, "cannot poll source");
-            registry.record_poll_error(&id, format!("invalid source configuration: {e}"));
+            registry.record_poll_error(&id, "invalid source configuration".into());
             return;
         }
     };
@@ -144,6 +178,7 @@ async fn run_source(
     let base = interval_secs(src.cfg.poll_interval_secs);
     // Spread initial polls so many sources don't fire at once.
     let mut delay = Duration::from_millis(rand::thread_rng().gen_range(0..3000));
+    let mut health = HealthCache::default();
     loop {
         tokio::select! {
             _ = shutdown.changed() => return,
@@ -152,7 +187,7 @@ async fn run_source(
         if *shutdown.borrow() {
             return;
         }
-        poll_once(&client, &spec, &mut state, sink.as_ref(), states.as_ref(), &registry).await;
+        poll_once(&client, &spec, &mut state, sink.as_ref(), states.as_ref(), &registry, &mut health).await;
         delay = jittered(base);
     }
 }
@@ -178,8 +213,10 @@ impl Supervisor {
 
     pub fn reconcile(&mut self) {
         let sources = self.registry.snapshot();
-        let wanted: HashMap<&String, &Arc<ActiveSource>> =
-            sources.iter().filter(|(_, s)| s.cfg.enabled && s.cfg.poll_enabled).collect();
+        let wanted: HashMap<&String, &Arc<ActiveSource>> = sources
+            .iter()
+            .filter(|(_, s)| s.cfg.enabled && s.cfg.poll_enabled && adapters::capabilities(s.cfg.app).poll)
+            .collect();
         self.tasks.retain(|id, (rev, handle)| {
             let keep = wanted.get(id).is_some_and(|s| s.cfg.revision == *rev) && !handle.is_finished();
             if !keep {

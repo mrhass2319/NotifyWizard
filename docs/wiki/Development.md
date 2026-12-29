@@ -149,6 +149,13 @@ The release profile uses thin LTO, one codegen unit and stripped symbols.
 
 Port the service into `crates/apprise-rs` following the existing service modules, route all HTTP through the shared transport (so the egress policy applies), add mock-server contract tests, and list it in the crate README.
 
+## Documentation and the wiki
+
+The wiki pages are the Markdown files in `docs/wiki/`, with screenshots in `docs/wiki/images/` (referenced as `images/NN-name.png`). On every push to `main` that changes `docs/wiki/**` (or when run manually), the `.github/workflows/wiki.yml` workflow syncs them to the GitHub wiki.
+
+> [!IMPORTANT]
+> The GitHub wiki must be **initialised once** before the sync works: create any page at <https://github.com/mrhass2319/NotifyWizard/wiki>. Until then the workflow skips with a notice.
+
 ## Contributing
 
 - Read `CONTRIBUTING.md` and the Code of Conduct; open an issue or discussion before large changes.

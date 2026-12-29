@@ -1,0 +1,31 @@
+NotifyWizard application icons
+==============================
+
+Source "dashboard-icons": homarr-labs/dashboard-icons, Apache-2.0, see
+LICENSE-dashboard-icons.txt (modified: SVGO optimisation, styles inlined).
+Source "original": drawn for NotifyWizard (simple glyph on the brand colour),
+released under this project's license. Marks belong to their respective owners.
+
+audiobookshelf.svg   dashboard-icons svg/audiobookshelf.svg
+bazarr.svg           dashboard-icons svg/bazarr.svg
+book_orbit.svg       original
+custom.svg           original
+jdownloader.svg      original (upstream SVG exceeds the 64 KiB size limit)
+lidarr.svg           dashboard-icons svg/lidarr.svg
+ombi.svg             dashboard-icons svg/ombi.svg
+prowlarr.svg         dashboard-icons svg/prowlarr.svg
+qbittorrent.svg      dashboard-icons svg/qbittorrent.svg
+questarr.svg         original
+radarr.svg           dashboard-icons svg/radarr.svg
+recyclarr.svg        dashboard-icons svg/recyclarr.svg
+seerr.svg            dashboard-icons svg/seerr.svg
+shelfmark.svg        original
+slskd.svg            dashboard-icons svg/slskd.svg
+sonarr.svg           dashboard-icons svg/sonarr.svg
+unpackerr.svg        original
+whisparr_eros.svg    dashboard-icons svg/whisparr.svg
+whisparr_v2.svg      dashboard-icons svg/whisparr.svg
+
+Email icons (icon_url) are loaded at send time from
+https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/<name>.png and are
+not redistributed.

@@ -5,7 +5,7 @@
 It ships as **one static Linux executable**, `notifywizard`, that contains both runtime roles (hub and connector) and the admin tools.
 
 > [!NOTE]
-> NotifyWizard is at version **0.1.1**. App support has been checked against upstream source code and API specs, not against live app instances. See [Known gaps](#known-gaps).
+> NotifyWizard is at version **0.2.0**. It adds newsletters, a redesigned dashboard, a visual rule builder, an Apprise URL builder, health checks, an ntfy-compatible ingest and four new apps. See the [changelog](https://github.com/mrhass2319/NotifyWizard/blob/main/CHANGELOG.md). App support has been checked against upstream source code and API specs, not against live app instances. See [Known gaps](#known-gaps).
 
 ---
 
@@ -13,26 +13,34 @@ It ships as **one static Linux executable**, `notifywizard`, that contains both 
 
 | Area | What you get |
 |---|---|
-| 📥 **Ingest** | *Arr webhooks, Apprise API-compatible pushes (`/notify/<key>`), and read-only API polling. A webhook and a poll that see the same event are de-duplicated. |
-| 🧭 **Routing** | Rules match on source, app, event type (39 normalized kinds) and minimum severity, and fan out to one or more destinations. |
-| 📝 **Templates** | Built-in templates per app and event; sandboxed MiniJinja for subject, text, Markdown and HTML, with a live preview. |
-| 📤 **Delivery** | `apprise-rs`, a Rust-native Apprise engine with 214 services, plus the Resend email API. Durable outbox with exponential backoff and operator replay. |
+| 🔌 **Apps** | Sonarr, Radarr, Lidarr, Prowlarr, Whisparr, Seerr, Ombi, Unpackerr, Audiobookshelf, Bazarr, Shelfmark, Recyclarr, BookOrbit, **qBittorrent, Soulseek (slskd), JDownloader, Questarr**, plus a custom source for any app that speaks Apprise or ntfy. |
+| 📥 **Ingest** | *Arr webhooks, Apprise API-compatible pushes (`/notify/<key>`), [ntfy-compatible publishes](ntfy-Ingest) (`/ntfy/<topic>`), and read-only API polling with [health checks](Connecting-Apps#health-checks). A webhook and a poll that see the same event are de-duplicated. |
+| 🧭 **Routing** | A visual rule builder that matches on source, app, event type (41 normalized kinds), severity, keywords and origin, with quiet hours, throttling and a "test rule" panel. |
+| 📰 **Newsletters** | [Scheduled digests](Newsletters) of new and upcoming media, read from the Sonarr, Radarr, Lidarr, Audiobookshelf, BookOrbit and Shelfmark APIs. |
+| 📝 **Templates** | Built-in templates per app and event, with app icons and colours and modern responsive email; sandboxed MiniJinja with a tabbed editor and a light/dark live preview. |
+| 📤 **Delivery** | `apprise-rs`, a Rust-native Apprise engine with 214 services (with a [URL builder](URL-Builder)), plus the Resend email API. Durable outbox with exponential backoff and operator replay. |
 | 🔐 **Security** | Encrypted object store (AES-256-GCM per object), invite-only access with argon2id + TOTP or OIDC, a no-JavaScript UI with strict CSP, SSRF-safe egress. |
 | 🌐 **HTTPS built in** | rustls + aws-lc-rs, TLS 1.3 only, post-quantum hybrid key exchange (`X25519MLKEM768`) preferred. Certificates from an internal name-constrained CA, Let's Encrypt (ACME TLS-ALPN-01) or your own files. |
 | 📦 **Packaging** | One static musl binary for `x86_64` and `aarch64`, an idempotent `install.sh`, hardened systemd units, `SHA256SUMS` and build provenance attestations. |
+
+## Mobile friendly
+
+The UI has no JavaScript and adapts to small screens, so you can check deliveries and app health from your phone.
+
+<p align="center"><img src="images/16-mobile-dashboard.png" alt="NotifyWizard dashboard on a phone, with the collapsed menu and app health tiles" width="300"></p>
 
 ## Architecture
 
 NotifyWizard is split into two roles that run from the same executable:
 
 - **Hub**: the internet-facing (or LAN-facing) service. It serves the web UI, stores everything in an encrypted object store, evaluates rules, renders templates and runs the delivery engine.
-- **Connector**: a small LAN agent that sits next to your apps. It receives webhooks and Apprise-style pushes, polls app APIs read-only, and forwards normalized events to the hub. It **only makes outbound connections**.
+- **Connector**: a small LAN agent that sits next to your apps. It receives webhooks and Apprise/ntfy-style pushes, polls app APIs read-only (events, health, newsletter data), and forwards normalized events to the hub. It **only makes outbound connections**.
 
 ```mermaid
 flowchart LR
   subgraph LAN["Your LAN"]
     A["Sonarr / Radarr / Lidarr /<br/>Prowlarr / Whisparr / Seerr /<br/>Ombi / Unpackerr"] -- "webhook (Basic auth)" --> C
-    B["Audiobookshelf / Bazarr /<br/>Shelfmark / Recyclarr"] -- "Apprise push /notify/&lt;key&gt;" --> C
+    B["Audiobookshelf / Bazarr / Shelfmark /<br/>qBittorrent / slskd / JDownloader / …"] -- "Apprise /notify/&lt;key&gt;<br/>or ntfy /ntfy/&lt;topic&gt;" --> C
     C["notifywizard connector<br/>:8090"] -- "read-only GET polling" --> A
   end
   C == "HTTPS, outbound only<br/>(optionally CA-pinned)" ==> H
@@ -83,9 +91,11 @@ Every subcommand also accepts `--env-file <path>` (the file must be `chmod 600`;
 | Install for real (installer, Docker, source) | [Installation](Installation) |
 | Look up an environment variable or TOML key | [Configuration](Configuration) |
 | Set up certificates | [HTTPS and TLS](HTTPS-and-TLS) |
-| Hook up Sonarr, Radarr, Seerr… | [Connecting Apps](Connecting-Apps) |
-| Send to Discord, ntfy, email… | [Destinations](Destinations) |
+| Hook up Sonarr, Radarr, qBittorrent… | [Connecting Apps](Connecting-Apps) |
+| Receive ntfy publishes from any app | [ntfy-compatible Ingest](ntfy-Ingest) |
+| Send to Discord, ntfy, email… | [Destinations](Destinations) · [URL Builder](URL-Builder) |
 | Decide what gets sent and how it looks | [Rules and Templates](Rules-and-Templates) |
+| Send a weekly "what's new" digest | [Newsletters](Newsletters) |
 | Understand the threat model | [Security Model](Security-Model) |
 | Back up, upgrade, rotate keys | [Operations](Operations) |
 | Fix a problem | [Troubleshooting](Troubleshooting) · [FAQ](FAQ) |
@@ -97,10 +107,15 @@ Every subcommand also accepts `--env-file <path>` (the file must be `chmod 600`;
 > Be aware of these limitations before relying on NotifyWizard in production.
 
 - App support has been verified against upstream source code and API specs, **not against live app instances**.
-- Whisparr Eros, Unpackerr `/api/history`, and the BookOrbit/Shelfmark request response shapes are **assumed**.
+- Whisparr Eros, Unpackerr `/api/history`, and the BookOrbit/Shelfmark request response shapes are **assumed**. v0.2.0 adds more assumptions (JDownloader, Questarr, newsletter endpoints), listed in [Connecting Apps → API assumptions](Connecting-Apps#api-assumptions).
+- The template editor's dark preview is an approximation, and the variable filter reloads the page (there is no JavaScript).
 - `apprise-rs` does not port the desktop, OS, printer or USB Apprise plugins, and **does not support attachments**. Tier-2 services are contract-tested against mocks only, not live accounts.
 - ACME (Let's Encrypt) mode has **not been tested against a live CA**; use `NOTIFYWIZARD_ACME_STAGING=1` first.
 - Storage is the local filesystem only: **one hub instance per data directory**.
+
+## About this wiki
+
+These pages live in `docs/wiki/` in the repository, and the `wiki.yml` workflow publishes them to the GitHub wiki. The GitHub wiki has to be **initialised once** by creating any page at <https://github.com/mrhass2319/NotifyWizard/wiki>. Until then the sync job skips with a notice.
 
 ## License
 

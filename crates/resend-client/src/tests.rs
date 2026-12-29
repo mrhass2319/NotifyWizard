@@ -177,6 +177,147 @@ async fn invalid_email_not_sent() {
     assert_eq!(client(&server).send(&e, "k").await.unwrap_err().kind, ErrorKind::Rejected);
 }
 
+// ---- audiences & broadcasts ------------------------------------------------------
+
+fn broadcast() -> CreateBroadcast {
+    CreateBroadcast {
+        audience_id: "78261eea-8f8b-4381-83c6-79fa7120f1cf".into(),
+        from: "NotifyWizard <news@example.com>".into(),
+        subject: "Weekly newsletter".into(),
+        html: Some("<p>hi</p>".into()),
+        text: None,
+        reply_to: None,
+        name: Some("Week 10".into()),
+    }
+}
+
+#[tokio::test]
+async fn list_audiences_parses_and_filters_ids() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/audiences"))
+        .and(header("authorization", format!("Bearer {KEY}").as_str()))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "object": "list",
+            "data": [
+                {"id": "78261eea-8f8b-4381-83c6-79fa7120f1cf", "name": "Registered Users", "created_at": "2023-10-06T22:59:55.977Z"},
+                {"id": "../evil", "name": "Bad"}
+            ]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let list = client(&server).list_audiences().await.unwrap();
+    assert_eq!(
+        list,
+        vec![Audience { id: "78261eea-8f8b-4381-83c6-79fa7120f1cf".into(), name: "Registered Users".into() }]
+    );
+}
+
+#[tokio::test]
+async fn list_audiences_401_rejected() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/audiences"))
+        .respond_with(
+            ResponseTemplate::new(401)
+                .set_body_json(serde_json::json!({"name": "missing_api_key", "message": "Missing API key"})),
+        )
+        .mount(&server)
+        .await;
+    let e = client(&server).list_audiences().await.unwrap_err();
+    assert!(!format!("{e:?}").contains(KEY));
+    assert_eq!((e.kind, e.status), (ErrorKind::Rejected, Some(401)));
+}
+
+#[tokio::test]
+async fn create_and_send_broadcast() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/broadcasts"))
+        .and(header("authorization", format!("Bearer {KEY}").as_str()))
+        .and(body_json(serde_json::json!({
+            "audience_id": "78261eea-8f8b-4381-83c6-79fa7120f1cf",
+            "from": "NotifyWizard <news@example.com>",
+            "subject": "Weekly newsletter",
+            "html": "<p>hi</p>",
+            "name": "Week 10"
+        })))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"id": "49a3999c-0ce1-4ea6-ab68-afcd6dc2e794"})),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/broadcasts/49a3999c-0ce1-4ea6-ab68-afcd6dc2e794/send"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"id": "49a3999c-0ce1-4ea6-ab68-afcd6dc2e794"})),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    let c = client(&server);
+    let id = c.create_broadcast(&broadcast()).await.unwrap();
+    assert_eq!(id, "49a3999c-0ce1-4ea6-ab68-afcd6dc2e794");
+    c.send_broadcast(&id).await.unwrap();
+}
+
+#[tokio::test]
+async fn send_broadcast_errors() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/broadcasts/b-503/send"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/broadcasts/b-404/send"))
+        .respond_with(
+            ResponseTemplate::new(404)
+                .set_body_json(serde_json::json!({"name": "not_found", "message": "Broadcast not found"})),
+        )
+        .mount(&server)
+        .await;
+    let c = client(&server);
+    assert_eq!(c.send_broadcast("b-503").await.unwrap_err().kind, ErrorKind::Transient);
+    let e = c.send_broadcast("b-404").await.unwrap_err();
+    assert_eq!((e.kind, e.status), (ErrorKind::Rejected, Some(404)));
+    for bad in ["", "../x", "a/b", "a_b", &"a".repeat(65)] {
+        assert_eq!(c.send_broadcast(bad).await.unwrap_err().kind, ErrorKind::Rejected, "{bad}");
+    }
+}
+
+#[tokio::test]
+async fn invalid_broadcast_not_sent() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST")).respond_with(ResponseTemplate::new(200)).expect(0).mount(&server).await;
+    let c = client(&server);
+    type Mutation = Box<dyn Fn(&mut CreateBroadcast)>;
+    let cases: Vec<Mutation> = vec![
+        Box::new(|b| b.audience_id = "../audiences".into()),
+        Box::new(|b| b.audience_id = String::new()),
+        Box::new(|b| b.audience_id = "a".repeat(65)),
+        Box::new(|b| b.from = "nope".into()),
+        Box::new(|b| b.reply_to = Some("x\r\n<y@example.com>".into())),
+        Box::new(|b| b.subject = " ".into()),
+        Box::new(|b| b.subject = "a\nb".into()),
+        Box::new(|b| b.subject = "x".repeat(999)),
+        Box::new(|b| b.html = None),
+        Box::new(|b| b.html = Some("x".repeat(4 * 1024 * 1024 + 1))),
+        Box::new(|b| b.name = Some("a\nb".into())),
+    ];
+    for (i, mutate) in cases.iter().enumerate() {
+        let mut b = broadcast();
+        mutate(&mut b);
+        assert_eq!(c.create_broadcast(&b).await.unwrap_err().kind, ErrorKind::Rejected, "case {i}");
+    }
+    let mut text_only = broadcast();
+    text_only.html = None;
+    text_only.text = Some("hi".into());
+    assert!(validate_broadcast(&text_only).is_ok());
+}
+
 // ---- webhooks -----------------------------------------------------------------
 
 const SECRET: &str = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw";
@@ -186,7 +327,7 @@ const TS: i64 = 1_614_265_330;
 
 fn sign(secret: &str, id: &str, ts: i64, body: &[u8]) -> String {
     let key = base64::engine::general_purpose::STANDARD.decode(secret.trim_start_matches("whsec_")).unwrap();
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&key).unwrap();
+    let mut mac = <Hmac<Sha256> as hmac::KeyInit>::new_from_slice(&key).unwrap();
     mac.update(format!("{id}.{ts}.").as_bytes());
     mac.update(body);
     format!("v1,{}", base64::engine::general_purpose::STANDARD.encode(mac.finalize().into_bytes()))

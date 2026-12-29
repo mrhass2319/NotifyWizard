@@ -7,6 +7,7 @@
 mod config;
 mod hub_client;
 mod identity;
+mod newsletter;
 mod poller;
 mod queue;
 mod server;
@@ -105,13 +106,15 @@ async fn refresh_config(
     hub: &HubClient,
     registry: &Registry,
     supervisor: &mut poller::Supervisor,
+    newsletters: &Arc<newsletter::NewsletterRunner>,
 ) {
     match hub.fetch_config().await {
-        Ok(remote) => {
+        Ok(mut remote) => {
             if remote.connector_id != identity.connector_id {
                 tracing::warn!("hub returned config for a different connector id; ignoring");
                 return;
             }
+            let jobs = std::mem::take(&mut remote.newsletter_jobs);
             let previous = registry.snapshot();
             let next = build_sources(cfg, identity, remote, &previous);
             if next.len() != previous.len() || next.keys().any(|k| !previous.contains_key(k)) {
@@ -119,6 +122,9 @@ async fn refresh_config(
             }
             registry.replace(next);
             supervisor.reconcile();
+            if !jobs.is_empty() {
+                newsletters.dispatch(jobs, &registry.snapshot());
+            }
         }
         Err(HubError::Unauthorized) => {
             tracing::error!("hub rejected this connector's token (revoked?); re-enroll by deleting the local store and setting a new enrollment_token");
@@ -154,7 +160,9 @@ pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
     let states: Arc<dyn poller::StateStore> = Arc::new(store.clone());
     let mut supervisor = poller::Supervisor::new(sink.clone(), states, registry.clone(), shutdown_rx.clone());
 
-    refresh_config(&cfg, &identity, &hub, &registry, &mut supervisor).await;
+    let newsletters = newsletter::NewsletterRunner::new(Arc::new(store.clone()), hub.clone()).await;
+
+    refresh_config(&cfg, &identity, &hub, &registry, &mut supervisor, &newsletters).await;
 
     let flusher = tokio::spawn(outbox.clone().run_flusher(hub.clone(), shutdown_rx.clone()));
 
@@ -223,7 +231,7 @@ pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
     loop {
         tokio::select! {
             _ = &mut signal => break,
-            _ = tick.tick() => refresh_config(&cfg, &identity, &hub, &registry, &mut supervisor).await,
+            _ = tick.tick() => refresh_config(&cfg, &identity, &hub, &registry, &mut supervisor, &newsletters).await,
         }
     }
 

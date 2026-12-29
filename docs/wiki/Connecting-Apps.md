@@ -8,7 +8,8 @@ Apps never talk to the hub directly. They talk to a **connector** on your LAN, w
 |---|---|---|---|
 | **Webhook** | `POST /hooks/<source_id>` | HTTP Basic (per-source username/password); Ombi may use `Access-Token` | JSON body, 1 MiB max |
 | **Apprise ingest** | `POST /notify/<ingest_key>` | The secret ingest key in the URL | Apprise API-compatible JSON |
-| **Polling** | Connector → app, `GET` only | App API key, sent in headers only | Responses must be JSON, capped at 4 MiB; every request must stay on the source's `base_url` origin |
+| **ntfy ingest** *(v0.2.0)* | `PUT\|POST /ntfy/<topic>`, `POST /ntfy` | The ingest key as `Bearer` token or Basic password | See [ntfy-compatible Ingest](ntfy-Ingest) |
+| **Polling** | Connector → app, read-only | App API key (or app login), sent in headers only | Responses must be JSON, capped at 4 MiB; every request must stay on the source's `base_url` origin. Only qBittorrent's login and JDownloader's package query use `POST`. |
 
 Additionally `GET /healthz` returns `ok`. Repeated authentication failures from one IP are rate-limited and receive **HTTP 429**.
 
@@ -16,22 +17,27 @@ Polling primes its state quietly on the first run and emits only differences aft
 
 ## Supported applications
 
-| App | Webhook | Poll | Apprise ingest | Notes |
-|---|:-:|:-:|:-:|---|
-| Sonarr v4 (API v3) | ✓ | ✓ | | Core |
-| Radarr v5+ (API v3) | ✓ | ✓ | | Core |
-| Lidarr (API v1) | ✓ | ✓ | | Core |
-| Prowlarr (API v1) | ✓ | ✓ | | Core; no custom webhook headers upstream |
-| Whisparr v2 / Eros | ✓ | ✓ | | Core; **sensitive** by default; Eros is branch-only and unverified |
-| Seerr / Overseerr / Jellyseerr | ✓ | ✓ | | Phase 2 |
-| Ombi | ✓ | ✓ | | Phase 2 |
-| Unpackerr | ✓ | ✓ | | Phase 2 |
-| Bazarr | | ✓ | ✓ | Phase 2 |
-| Recyclarr | | ✓ | ✓ | Phase 2 |
-| Audiobookshelf | | ✓ | ✓ | Phase 2 (set "Apprise API URL") |
-| Shelfmark | | ✓ | ✓ | Phase 2 |
-| BookOrbit | | ✓ | | Phase 2; read-only GET polling |
-| Readarr | — | — | — | **Not supported**: archived upstream |
+| App | Webhook | Poll | Apprise ingest | ntfy ingest | Newsletter | Notes |
+|---|:-:|:-:|:-:|:-:|:-:|---|
+| Sonarr v4 (API v3) | ✓ | ✓ | | | ✓ | Core |
+| Radarr v5+ (API v3) | ✓ | ✓ | | | ✓ | Core |
+| Lidarr (API v1) | ✓ | ✓ | | | ✓ | Core |
+| Prowlarr (API v1) | ✓ | ✓ | | | | Core; no custom webhook headers upstream |
+| Whisparr v2 / Eros | ✓ | ✓ | | | | Core; **sensitive** by default; Eros is branch-only and unverified |
+| Seerr / Overseerr / Jellyseerr | ✓ | ✓ | | | | Phase 2 |
+| Ombi | ✓ | ✓ | | | | Phase 2 |
+| Unpackerr | ✓ | ✓ | | | | Phase 2 |
+| Bazarr | | ✓ | ✓ | ✓ | | Phase 2 |
+| Recyclarr | | ✓ | ✓ | ✓ | | Phase 2 |
+| Audiobookshelf | | ✓ | ✓ | ✓ | ✓ | Phase 2 (set "Apprise API URL") |
+| Shelfmark | | ✓ | ✓ | ✓ | ✓ | Phase 2 |
+| BookOrbit | | ✓ | | | ✓ | Phase 2; read-only GET polling |
+| qBittorrent *(v0.2.0)* | | ✓ | | ✓ | | WebUI API v2; needs the WebUI login |
+| Soulseek (slskd) *(v0.2.0)* | | ✓ | | ✓ | | API key (`X-API-Key`) |
+| JDownloader 2 *(v0.2.0)* | | ✓ | | ✓ | | Local "Deprecated API" (port 3128) |
+| Questarr *(v0.2.0)* | | ✓ | ✓ | ✓ | | Game manager; Integration API key |
+| Other app (Apprise / ntfy) *(v0.2.0)* | | | ✓ | ✓ | | Custom, ingest-only source for any app |
+| Readarr | — | — | — | — | — | **Not supported**: archived upstream |
 
 The source page in the hub shows each app's exact capabilities and setup steps.
 
@@ -49,8 +55,11 @@ The source page in the hub shows each app's exact capabilities and setup steps.
 | Unpackerr | Extraction started/complete/failed |
 | Recyclarr | Sync completed, Sync failed |
 | Audiobookshelf | Book added, Podcast episode downloaded, Backup completed/failed, Feed failed |
+| qBittorrent | Download added, Download completed, Download failed, Queue stalled (no progress for 30 min) |
+| Soulseek (slskd), JDownloader | Download added, Download completed, Download failed |
+| Questarr | Media added, Grab, Imported, Download failed (derived from status changes, see [API assumptions](#api-assumptions)) |
 
-Core apps (Sonarr, Radarr, Lidarr, Prowlarr, Whisparr) additionally emit **Health issue**, **Health restored** and **Application update**. Free-form Apprise pushes that are not recognized become **Generic** events.
+Core apps (Sonarr, Radarr, Lidarr, Prowlarr, Whisparr) additionally emit **Health issue**, **Health restored** and **Application update**. Free-form Apprise or ntfy pushes that are not recognized become **Generic** events. Apps with the ntfy ingest can always emit Generic.
 
 ## Step 1: enrol a connector
 
@@ -84,7 +93,15 @@ During enrolment the connector generates an X25519 key pair; the hub seals each 
 
 ## Step 2: add a source
 
+![Connections page listing connectors with their status and the sources each one handles](images/03-connections.png)
+
+**Connections → Add connector** shows the single-use enrolment snippet:
+
+![Enrolment snippet with hub_url, the one-time enrollment_token and the hub CA](images/03b-enrollment-token.png)
+
 **Connections → Add source**:
+
+![Add source form with application, connector, base URL and the ingest mechanisms](images/04-add-source.png)
 
 | Field | Meaning |
 |---|---|
@@ -92,14 +109,17 @@ During enrolment the connector generates an X25519 key pair; the hub seals each 
 | Name | Display name, also available to templates as `event.source_name` |
 | Connector | Which connector handles this source |
 | Base URL | The app's URL **as reachable from the connector**, e.g. `http://192.168.1.10:8989` |
-| Receive webhooks / Poll the API / Accept Apprise-compatible notifications | Enable the mechanisms you want |
+| Receive webhooks / Poll the API / Accept Apprise-compatible notifications / Accept ntfy publishes | Enable the mechanisms you want. Only the ones the app supports apply. |
 | Poll interval (seconds) | Default `300`; allowed `30` – `86400` |
 | Skip TLS certificate verification | Only for polling an app with a self-signed certificate; avoid when possible |
 | API key | Used for read-only polling and health checks |
 | Webhook username/password | Generate or enter; shown on the source page |
-| Ingest key | Generate or enter; for Apprise-style apps |
+| Application login *(v0.2.0)* | Username/password for apps that need a login to poll (qBittorrent) or are behind Basic auth (JDownloader). Optional elsewhere. |
+| Ingest key | Generate or enter; used by both the Apprise and ntfy ingest |
 
-Secrets are sealed to the connector on submit; the hub cannot read them back.
+Secrets are sealed to the connector on submit; the hub cannot read them back. The source page shows which secrets are set, without their values, and the setup steps for the app:
+
+![Source secrets panel showing which credentials are stored, with generate and replace options](images/05-source-secrets.png)
 
 ## Step 3: configure the app
 
@@ -163,6 +183,69 @@ Audiobookshelf: *Settings → Notifications*, set **Apprise API URL** to `http:/
 ### Polling-only apps (e.g. BookOrbit)
 
 Nothing to configure in the app. Give the source a base URL and API key and enable polling.
+
+### qBittorrent
+
+1. In qBittorrent, enable *Tools → Options → Web UI*.
+2. Source: base URL = the WebUI address (e.g. `http://192.168.1.10:8080`). Enter the WebUI username and password under **Application login** and enable polling (the login is required to poll).
+3. The connector logs in with `POST /api/v2/auth/login` and keeps the session cookie in memory only. It then reads `/api/v2/app/version` and `/api/v2/torrents/info`. Keep WebUI authentication on. Bypassing it for whitelisted subnets is not needed.
+
+You can also send qBittorrent's own "run external program" notifications through the [ntfy ingest](ntfy-Ingest) (e.g. with `curl`).
+
+### Soulseek (slskd)
+
+1. In `slskd.yml` add an API key under `web → authentication → api_keys`, e.g. `notifywizard: { key: <random 16+ chars>, role: readonly }`, then restart slskd.
+2. Source: base URL = the slskd web address (e.g. `http://192.168.1.10:5030`), API key = that key, polling on. The connector sends it as `X-API-Key` and reads `/api/v0/application` and `/api/v0/transfers/downloads`.
+
+### JDownloader 2
+
+1. In JDownloader: *Settings → Advanced Settings*, search "API", enable **Deprecated API** (the local API, port 3128), restart JDownloader.
+2. Source: base URL = `http://<jdownloader-host>:3128`, polling on. Fill in **Application login** only if you put the local API behind a proxy with Basic auth.
+3. The connector reads `/jd/version` (falling back to `/jd/getCoreRevision`) and `POST /downloadsV2/queryPackages` (read-only, up to 500 packages). Download folders (`saveTo`) are never requested. My.JDownloader cloud access is not supported, only the local API.
+
+### Questarr
+
+1. In Questarr, copy the API key from *Settings → General*. Any integration key (`qsr_…`) with the `read` scope works.
+2. Source: base URL = Questarr as reachable from the connector, API key = that key, polling on. The connector sends it as `X-Api-Key` and reads `/api/integration/ping` and `/api/integration/library`.
+3. Optionally, also point Questarr's Apprise (API mode) notifications at `http://<connector>/notify/<ingest_key>`, or use the [ntfy ingest](ntfy-Ingest).
+
+### Any other app (Apprise / ntfy)
+
+Choose **Other app (Apprise / ntfy)**. This is an ingest-only source: generate an ingest key and enable the Apprise and/or ntfy ingest. Use `apprise://<connector>/<ingest_key>`, `json://<connector>/notify/<ingest_key>` or the [ntfy-compatible ingest](ntfy-Ingest).
+
+## Health checks
+
+*New in v0.2.0.* While polling, the connector also checks each app's health at most every **5 minutes** (30 s timeout) and attaches the result to the source's poll status. The dashboard tiles and source pages show a badge: *healthy*, *N warnings*, *errors*, *unreachable*, *degraded* or *no report yet*.
+
+| App | Check |
+|---|---|
+| Sonarr, Radarr, Lidarr, Prowlarr, Whisparr | `{api}/system/status` + `{api}/health` (the app's own health warnings) |
+| Seerr | `/api/v1/status` (update available) |
+| Bazarr | `/api/system/health` |
+| Audiobookshelf | `/ping` |
+| Ombi | `/api/v1/Status` |
+| Unpackerr | `/api/history` |
+| Recyclarr | `/api/v1/sync/jobs` |
+| BookOrbit | `/api/v1/auth/me` |
+| Shelfmark | `/api/status` |
+| qBittorrent | `/api/v2/transfer/info` (connected / firewalled / disconnected) and `/api/v2/sync/maindata` free disk space (warning under 10 GiB, error under 1 GiB) |
+| Soulseek (slskd) | `/api/v0/server` (connected / logged in), update notice from `/api/v0/application` |
+| JDownloader | The version check |
+| Questarr | `/api/ready` (database and IGDB checks) |
+
+Messages are capped at 300 characters, and only `https` wiki links from the app are kept. Health checks need polling enabled.
+
+## API assumptions
+
+These behaviours follow upstream source code and docs, but have **not been verified against live instances**:
+
+- **JDownloader**: `queryPackages` takes its single `PackageQuery` parameter as a **JSON-array body** (positional parameters, as in the My.JDownloader API). Responses may be wrapped in `{"data": …}`.
+- **Questarr**: there are no download events in the API, so failure detection is **heuristic**. Events come from status changes: a new game → *Media added*, `→ downloading` → *Grab*, `downloading → owned` → *Imported*, `downloading → wanted` → *Download failed*.
+- **BookOrbit** newsletters read `/api/v1/books` and fall back to fulfilled `/api/v1/book-requests`.
+- **Shelfmark**: the shape of `/api/status` (done/completed/available buckets) is assumed. Newsletters fall back to `/api/requests`.
+- **Sonarr/Radarr/Lidarr** newsletters use `history/since` filtered by an `eventType` **name** (`downloadFolderImported`, Lidarr `downloadImported`) rather than a numeric id.
+- **Whisparr Eros**, **Unpackerr** `/api/history` and the BookOrbit/Shelfmark request payloads, as before.
+- The **qBittorrent** source form still shows webhook/Apprise toggles. They don't apply to qBittorrent: use polling or the ntfy ingest.
 
 ## Optional: HTTPS for the listener
 

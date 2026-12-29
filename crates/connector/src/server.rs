@@ -1,4 +1,4 @@
-//! Local HTTP server: webhook receiver and Apprise-compatible ingest.
+//! Local HTTP server: webhook receiver, Apprise-compatible and ntfy-compatible ingest.
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -69,6 +69,8 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(|| async { "ok" }))
         .route("/hooks/{source_id}", post(webhook))
         .route("/notify/{key}", post(notify))
+        .route("/ntfy", post(ntfy_json))
+        .route("/ntfy/{topic}", post(ntfy_topic).put(ntfy_topic))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .with_state(state)
 }
@@ -231,6 +233,175 @@ async fn notify(State(st): State<AppState>, Path(key): Path<String>, req: Reques
     Json(serde_json::json!({ "ok": true })).into_response()
 }
 
+/// ntfy credentials: `Bearer <ingest_key>` or Basic with any user and the key as password.
+fn ntfy_key(headers: &HeaderMap) -> Option<SecretString> {
+    let raw = headers.get(header::AUTHORIZATION)?.to_str().ok()?.trim();
+    let (scheme, value) = raw.split_once(' ')?;
+    let value = value.trim();
+    if scheme.eq_ignore_ascii_case("bearer") {
+        return (!value.is_empty()).then(|| SecretString::from(value.to_owned()));
+    }
+    if !scheme.eq_ignore_ascii_case("basic") {
+        return None;
+    }
+    let mut decoded = B64.decode(value).ok()?;
+    let key = decoded
+        .iter()
+        .position(|b| *b == b':')
+        .and_then(|i| std::str::from_utf8(&decoded[i + 1..]).ok())
+        .filter(|p| !p.is_empty())
+        .map(|p| SecretString::from(p.to_owned()));
+    zeroize::Zeroize::zeroize(&mut decoded);
+    key
+}
+
+/// First present header among ntfy's aliases (`X-Title`, `Title`, `t`, ...).
+fn ntfy_header(headers: &HeaderMap, names: &[&str]) -> Option<String> {
+    names
+        .iter()
+        .find_map(|n| headers.get(*n))
+        .map(|v| String::from_utf8_lossy(v.as_bytes()).trim().to_owned())
+        .filter(|v| !v.is_empty())
+}
+
+fn ntfy_id() -> String {
+    use rand::Rng;
+    const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    let mut rng = rand::thread_rng();
+    (0..12).map(|_| char::from(ALPHABET[rng.gen_range(0..ALPHABET.len())])).collect()
+}
+
+/// Build a message from a JSON publish body (`{topic, message, title, priority, tags, click, markdown}`).
+fn ntfy_from_json(body: &[u8]) -> Result<adapters::NtfyMessage, &'static str> {
+    let v: serde_json::Value = serde_json::from_slice(body).map_err(|_| "invalid JSON")?;
+    let obj = v.as_object().ok_or("expected a JSON object")?;
+    let text = |k: &str| obj.get(k).and_then(|x| x.as_str()).map(str::to_owned);
+    let priority = match obj.get("priority") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(serde_json::Value::Number(n)) => {
+            Some(n.as_u64().and_then(|p| adapters::ntfy::parse_priority(&p.to_string())).ok_or("invalid priority")?)
+        }
+        Some(serde_json::Value::String(s)) => Some(adapters::ntfy::parse_priority(s).ok_or("invalid priority")?),
+        Some(_) => return Err("invalid priority"),
+    };
+    let tags = match obj.get("tags") {
+        Some(serde_json::Value::Array(a)) => {
+            adapters::ntfy::parse_tags(&a.iter().filter_map(|t| t.as_str()).collect::<Vec<_>>().join(","))
+        }
+        Some(serde_json::Value::String(s)) => adapters::ntfy::parse_tags(s),
+        _ => Vec::new(),
+    };
+    Ok(adapters::NtfyMessage {
+        topic: text("topic").unwrap_or_default(),
+        message: text("message").unwrap_or_default(),
+        title: text("title"),
+        priority,
+        tags,
+        click: text("click"),
+        markdown: obj.get("markdown").and_then(|m| m.as_bool()).unwrap_or(false),
+    })
+}
+
+/// Build a message from a `PUT|POST /ntfy/<topic>` request (body = message, metadata in headers).
+fn ntfy_from_headers(topic: String, headers: &HeaderMap, body: &[u8]) -> Result<adapters::NtfyMessage, &'static str> {
+    let message = std::str::from_utf8(body).map_err(|_| "message must be UTF-8 text")?.to_owned();
+    let priority = match ntfy_header(headers, &["x-priority", "priority", "prio", "p"]) {
+        Some(p) => Some(adapters::ntfy::parse_priority(&p).ok_or("invalid priority")?),
+        None => None,
+    };
+    let markdown = ntfy_header(headers, &["x-markdown", "markdown", "md"])
+        .is_some_and(|v| adapters::ntfy::parse_bool(&v))
+        || headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.trim().to_ascii_lowercase().starts_with("text/markdown"));
+    Ok(adapters::NtfyMessage {
+        topic,
+        message,
+        title: ntfy_header(headers, &["x-title", "title", "ti", "t"]),
+        priority,
+        tags: ntfy_header(headers, &["x-tags", "tags", "tag", "ta"])
+            .map(|t| adapters::ntfy::parse_tags(&t))
+            .unwrap_or_default(),
+        click: ntfy_header(headers, &["x-click", "click"]),
+        markdown,
+    })
+}
+
+async fn ntfy_topic(State(st): State<AppState>, Path(topic): Path<String>, req: Request<Body>) -> Response {
+    ntfy_publish(st, Some(topic), req).await
+}
+
+async fn ntfy_json(State(st): State<AppState>, req: Request<Body>) -> Response {
+    ntfy_publish(st, None, req).await
+}
+
+async fn ntfy_publish(st: AppState, topic: Option<String>, req: Request<Body>) -> Response {
+    let ip = client_ip(&req);
+    if !st.limiter.allowed(ip) {
+        return error(StatusCode::TOO_MANY_REQUESTS, "too many requests");
+    }
+    let creds_in_url = req
+        .uri()
+        .query()
+        .is_some_and(|q| url::form_urlencoded::parse(q.as_bytes()).any(|(k, _)| k.eq_ignore_ascii_case("auth")));
+    if creds_in_url {
+        st.limiter.charge(ip);
+        return error(StatusCode::BAD_REQUEST, "credentials in the URL are not accepted; use the Authorization header");
+    }
+    let src = ntfy_key(req.headers()).and_then(|key| {
+        let sources = st.registry.snapshot();
+        find_by_ingest_key(&sources, key.expose_secret()).filter(|s| s.cfg.enabled && s.cfg.ntfy_ingest_enabled)
+    });
+    let Some(src) = src else {
+        st.limiter.charge(ip);
+        tracing::warn!(%ip, "ntfy publish with missing or unknown credentials");
+        let mut r = error(StatusCode::UNAUTHORIZED, "unauthorized");
+        r.headers_mut()
+            .insert(header::WWW_AUTHENTICATE, header::HeaderValue::from_static("Bearer realm=\"notifywizard\""));
+        return r;
+    };
+    let headers = req.headers().clone();
+    let body = match read_body(req.into_body()).await {
+        Ok(b) => b,
+        Err(r) => return r,
+    };
+    let parsed = match topic {
+        Some(topic) => ntfy_from_headers(topic, &headers, &body),
+        None => ntfy_from_json(&body),
+    };
+    let mut msg = match parsed {
+        Ok(m) => m,
+        Err(reason) => {
+            tracing::warn!(source_id = %src.cfg.id, reason, "rejected ntfy publish");
+            return error(StatusCode::BAD_REQUEST, reason);
+        }
+    };
+    if !adapters::ntfy::valid_topic(&msg.topic) {
+        return error(StatusCode::BAD_REQUEST, "invalid topic");
+    }
+    if msg.message.trim().is_empty() {
+        // ntfy's default body for empty publishes.
+        msg.message = "triggered".into();
+    }
+    let event = adapters::from_ntfy(src.cfg.app, &src.cfg.id, &msg);
+    if let Err(e) = st.sink.enqueue(vec![event]).await {
+        tracing::error!(source_id = %src.cfg.id, error = %e, "failed to queue ntfy event");
+        return error(StatusCode::SERVICE_UNAVAILABLE, "temporarily unavailable");
+    }
+    st.registry.record_webhook(&src.cfg.id);
+    tracing::info!(source_id = %src.cfg.id, "ntfy message accepted");
+    let message: String = msg.message.chars().take(4096).collect();
+    Json(serde_json::json!({
+        "id": ntfy_id(),
+        "time": chrono::Utc::now().timestamp(),
+        "event": "message",
+        "topic": msg.topic,
+        "message": message,
+    }))
+    .into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -240,6 +411,10 @@ mod tests {
     use tower::ServiceExt;
 
     fn source(id: &str, app: AppKind, ingest: Option<&str>) -> (String, Arc<ActiveSource>) {
+        source_with(id, app, ingest, false)
+    }
+
+    fn source_with(id: &str, app: AppKind, ingest: Option<&str>, ntfy: bool) -> (String, Arc<ActiveSource>) {
         let cfg = SourceConfig {
             id: id.into(),
             name: id.into(),
@@ -251,6 +426,7 @@ mod tests {
             apprise_ingest_enabled: ingest.is_some(),
             poll_interval_secs: 60,
             tls_insecure: false,
+            ntfy_ingest_enabled: ntfy,
             sealed_secrets: None,
             revision: 1,
         };
@@ -259,6 +435,8 @@ mod tests {
             webhook_username: Some(SecretString::from("hook".to_owned())),
             webhook_password: Some(SecretString::from("s3cret".to_owned())),
             ingest_key: ingest.map(|k| SecretString::from(k.to_owned())),
+            username: None,
+            password: None,
         };
         (id.to_owned(), Arc::new(ActiveSource { cfg, secrets }))
     }
@@ -274,6 +452,7 @@ mod tests {
                 source("son", AppKind::Sonarr, None),
                 source("abs", AppKind::Audiobookshelf, Some("ingest-key-abs-0123456789")),
                 source("baz", AppKind::Bazarr, Some("ingest-key-baz-0123456789")),
+                source_with("cus", AppKind::Custom, Some("ingest-key-cus-0123456789"), true),
                 disabled,
             ]
             .into_iter()
@@ -420,5 +599,100 @@ mod tests {
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].kind, EventKind::BackupFailed);
         assert_eq!(events[0].source_id, "abs");
+    }
+
+    const NTFY_KEY: &str = "ingest-key-cus-0123456789";
+
+    fn ntfy_req(method: &str, path: &str, auth: Option<&str>, headers: &[(&str, &str)], body: &str) -> Request<Body> {
+        let mut b = Request::builder().method(method).uri(path);
+        if let Some(a) = auth {
+            b = b.header(header::AUTHORIZATION, a);
+        }
+        for (k, v) in headers {
+            b = b.header(*k, *v);
+        }
+        b.body(Body::from(body.to_owned())).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    async fn json_of(app: &Router, req: Request<Body>) -> (StatusCode, serde_json::Value) {
+        let resp = app.clone().oneshot(req).await.unwrap_or_else(|e| match e {});
+        let status = resp.status();
+        let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024).await.unwrap_or_default();
+        (status, serde_json::from_slice(&bytes).unwrap_or_default())
+    }
+
+    #[tokio::test]
+    async fn ntfy_auth() {
+        let (app, sink, _) = setup();
+        let bearer = format!("Bearer {NTFY_KEY}");
+        assert_eq!(send(&app, ntfy_req("POST", "/ntfy/backups", None, &[], "hi")).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            send(&app, ntfy_req("POST", "/ntfy/backups", Some("Bearer wrong"), &[], "hi")).await,
+            StatusCode::UNAUTHORIZED
+        );
+        // The ABS key is valid but ntfy ingest is disabled for that source.
+        assert_eq!(
+            send(&app, ntfy_req("POST", "/ntfy/backups", Some("Bearer ingest-key-abs-0123456789"), &[], "hi")).await,
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            send(&app, ntfy_req("POST", &format!("/ntfy/backups?auth={NTFY_KEY}"), None, &[], "hi")).await,
+            StatusCode::BAD_REQUEST
+        );
+        assert!(sink.taken().is_empty());
+        assert_eq!(send(&app, ntfy_req("PUT", "/ntfy/backups", Some(&bearer), &[], "hi")).await, StatusCode::OK);
+        assert_eq!(
+            send(&app, ntfy_req("POST", "/ntfy/backups", Some(&basic("anyone", NTFY_KEY)), &[], "hi")).await,
+            StatusCode::OK
+        );
+        assert_eq!(
+            send(&app, ntfy_req("POST", "/ntfy/bad.topic", Some(&bearer), &[], "hi")).await,
+            StatusCode::BAD_REQUEST
+        );
+        let events = sink.taken();
+        assert_eq!(events.len(), 2);
+        assert!(events.iter().all(|e| e.source_id == "cus" && e.origin == shared_types::Origin::NtfyIngest));
+    }
+
+    #[tokio::test]
+    async fn ntfy_headers_are_parsed() {
+        let (app, sink, registry) = setup();
+        let bearer = format!("Bearer {NTFY_KEY}");
+        let hdrs = [("X-Title", "Backup failed"), ("p", "urgent"), ("Tags", "warning,skull"), ("md", "yes")];
+        let (status, body) =
+            json_of(&app, ntfy_req("POST", "/ntfy/backups", Some(&bearer), &hdrs, "Disk **full**")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["event"], "message");
+        assert_eq!(body["topic"], "backups");
+        assert_eq!(body["message"], "Disk **full**");
+        assert!(body["id"].as_str().is_some_and(|id| id.len() == 12));
+        let events = sink.taken();
+        assert_eq!(events[0].title, "Backup failed");
+        assert_eq!(events[0].severity, shared_types::Severity::Failure);
+        assert_eq!(events[0].fields.get("body_format").and_then(|v| v.as_str()), Some("markdown"));
+        assert!(registry.statuses().iter().any(|s| s.source_id == "cus" && s.last_webhook_at.is_some()));
+
+        assert_eq!(
+            send(&app, ntfy_req("POST", "/ntfy/backups", Some(&bearer), &[("X-Priority", "9")], "x")).await,
+            StatusCode::BAD_REQUEST
+        );
+    }
+
+    #[tokio::test]
+    async fn ntfy_json_publish() {
+        let (app, sink, _) = setup();
+        let bearer = format!("Bearer {NTFY_KEY}");
+        let body = r#"{"topic":"jobs","message":"Sync complete","title":"Recyclarr","priority":2,"tags":["white_check_mark"],"click":"https://example.com/run/1"}"#;
+        let (status, resp) = json_of(&app, ntfy_req("POST", "/ntfy", Some(&bearer), &[], body)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(resp["topic"], "jobs");
+        let events = sink.taken();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].severity, shared_types::Severity::Success);
+        assert_eq!(events[0].fields.get("link").and_then(|v| v.as_str()), Some("https://example.com/run/1"));
+        for bad in [r#"{"message":"no topic"}"#, r#"{"topic":"a","priority":8}"#, "[1]", "nope"] {
+            assert_eq!(send(&app, ntfy_req("POST", "/ntfy", Some(&bearer), &[], bad)).await, StatusCode::BAD_REQUEST);
+        }
+        assert_eq!(sink.taken().len(), 1, "rejected publishes are not queued");
     }
 }

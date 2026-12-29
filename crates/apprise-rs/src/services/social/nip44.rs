@@ -5,7 +5,7 @@ use base64::Engine as _;
 use chacha20::cipher::{KeyIvInit, StreamCipher};
 use chacha20::ChaCha20;
 use hkdf::Hkdf;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit as _, Mac};
 use k256::elliptic_curve::point::AffineCoordinates;
 use k256::schnorr::{SigningKey, VerifyingKey};
 use k256::ProjectivePoint;

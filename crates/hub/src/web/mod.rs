@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use axum::extract::DefaultBodyLimit;
-use axum::http::{header, HeaderValue, StatusCode};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
@@ -12,15 +12,20 @@ use tower_http::timeout::TimeoutLayer;
 use crate::state::AppState;
 
 pub mod admin;
+pub mod assets;
 pub mod connections;
 pub mod connector_api;
 pub mod dashboard;
 pub mod deliveries;
 pub mod destinations;
+pub mod newsletters;
 pub mod public;
 pub mod resend_hook;
 pub mod rules;
 pub mod templates_ui;
+#[cfg(test)]
+mod tests_v2;
+pub mod url_builder;
 
 pub const FORM_LIMIT: usize = 64 * 1024;
 pub const TEMPLATE_FORM_LIMIT: usize = 256 * 1024;
@@ -66,9 +71,10 @@ fn escape(s: &str) -> String {
 
 pub fn error_page(status: StatusCode, title: &str, msg: &str) -> Response {
     let body = format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{t}</title><link rel=\"stylesheet\" href=\"/static/app.css\"></head><body class=\"public\"><main class=\"auth-card card\"><h1>{t}</h1><p>{m}</p><p><a class=\"btn\" href=\"/\">Back to dashboard</a></p></main></body></html>",
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>{t}</title><link rel=\"stylesheet\" href=\"/static/app.css?v={v}\"></head><body class=\"public\"><main class=\"auth-card card\"><h1>{t}</h1><p>{m}</p><p><a class=\"btn\" href=\"/\">Back to dashboard</a></p></main></body></html>",
         t = escape(title),
-        m = escape(msg)
+        m = escape(msg),
+        v = env!("CARGO_PKG_VERSION")
     );
     crate::ui::html_status(status, body)
 }
@@ -114,14 +120,6 @@ async fn healthz() -> &'static str {
     "ok"
 }
 
-async fn app_css() -> Response {
-    let mut res = crate::ui::APP_CSS.into_response();
-    let h = res.headers_mut();
-    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/css; charset=utf-8"));
-    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=86400"));
-    res
-}
-
 async fn not_found() -> AppError {
     AppError::NotFound
 }
@@ -134,6 +132,10 @@ pub fn router(state: AppState) -> Router {
         .route(CONFIG_PATH, get(connector_api::config))
         .route(EVENTS_PATH, post(connector_api::events))
         .route(STATUS_PATH, post(connector_api::status))
+        .route(
+            shared_types::protocol::NEWSLETTER_PATH,
+            post(connector_api::newsletter_report).layer(DefaultBodyLimit::max(connector_api::NEWSLETTER_LIMIT)),
+        )
         .layer(DefaultBodyLimit::max(API_LIMIT));
 
     let hooks = Router::new()
@@ -162,12 +164,27 @@ pub fn router(state: AppState) -> Router {
         .route("/destinations/{id}", get(destinations::edit).post(destinations::update))
         .route("/destinations/{id}/delete", post(destinations::delete))
         .route("/destinations/{id}/test", post(destinations::test_send))
+        .route("/newsletters", get(newsletters::list).post(newsletters::create))
+        .route("/newsletters/new", get(newsletters::new_page))
+        .route("/newsletters/preview", post(newsletters::preview_form))
+        .route("/newsletters/{id}", get(newsletters::edit_page).post(newsletters::update))
+        .route("/newsletters/{id}/delete", post(newsletters::delete))
+        .route("/newsletters/{id}/send", post(newsletters::send_now))
+        .route("/newsletters/{id}/preview", get(newsletters::preview_saved))
+        .route("/newsletters/{id}/runs/{key}", get(newsletters::run_page))
+        .route("/newsletters/{id}/runs/{key}/preview", get(newsletters::run_preview))
+        .route("/url-builder", get(url_builder::index))
+        .route("/url-builder/{service_id}", get(url_builder::service).post(url_builder::service_post))
         .route("/rules", get(rules::list).post(rules::create))
         .route("/rules/new", get(rules::new_form))
         .route("/rules/{id}", get(rules::edit).post(rules::update))
         .route("/rules/{id}/delete", post(rules::delete))
         .route("/templates", get(templates_ui::list))
         .route("/templates/customize", post(templates_ui::customize))
+        .route(
+            "/templates/preview",
+            post(templates_ui::preview_draft).layer(DefaultBodyLimit::max(TEMPLATE_FORM_LIMIT)),
+        )
         .route("/templates/builtin/{key}", get(templates_ui::view_builtin))
         .route("/templates/builtin/{key}/preview.html", get(templates_ui::preview_builtin))
         .route(
@@ -191,7 +208,8 @@ pub fn router(state: AppState) -> Router {
     let hsts = state.config.is_https();
     Router::new()
         .route("/healthz", get(healthz))
-        .route("/static/app.css", get(app_css))
+        .route("/static/app.css", get(assets::app_css))
+        .route("/static/icons/{file}", get(assets::icon))
         .merge(api)
         .merge(hooks)
         .merge(ui)
@@ -203,3 +221,5 @@ pub fn router(state: AppState) -> Router {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_ui;

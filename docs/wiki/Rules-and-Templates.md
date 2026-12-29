@@ -3,7 +3,7 @@
 Every event that reaches the hub is matched against the workspace's **rules**. Each matching rule creates a **delivery** to its destinations, rendered with a **template**.
 
 ```text
-event ──▶ rules (source · app · event type · severity) ──▶ destinations ──▶ template ──▶ outbox
+event ──▶ rules (source · app · event type · severity · keywords · origin · schedule) ──▶ destinations ──▶ template ──▶ outbox
 ```
 
 ## The event model
@@ -12,8 +12,9 @@ Adapters normalize every app's payload into one shape:
 
 | Property | Description |
 |---|---|
-| App | One of 14 app kinds (`sonarr`, `radarr`, `lidarr`, `prowlarr`, `whisparr_v2`, `whisparr_eros`, `seerr`, `ombi`, `bazarr`, `unpackerr`, `recyclarr`, `audiobookshelf`, `shelfmark`, `book_orbit`) |
-| Kind | One of 39 normalized event kinds (see below) |
+| App | One of 19 app kinds (`sonarr`, `radarr`, `lidarr`, `prowlarr`, `whisparr_v2`, `whisparr_eros`, `seerr`, `ombi`, `bazarr`, `unpackerr`, `recyclarr`, `audiobookshelf`, `shelfmark`, `book_orbit`, and since v0.2.0 `qbittorrent`, `slskd`, `jdownloader`, `questarr`, `custom`) |
+| Origin | How it arrived: `webhook`, `poll`, `apprise_ingest`, `ntfy_ingest`, `manual` or `newsletter` |
+| Kind | One of 41 normalized event kinds (see below) |
 | Severity | `info` < `success` < `warning` < `failure` |
 | Title / summary | e.g. "Severance S02E03" / "Imported WEBDL-1080p" |
 | Fields | Safe, structured, app-specific values for templates |
@@ -25,6 +26,7 @@ Adapters normalize every app's payload into one shape:
 |---|---|
 | General | `test`, `generic` |
 | Media lifecycle | `grab`, `imported`, `upgraded`, `import_complete`, `renamed`, `media_added`, `media_deleted`, `file_deleted`, `retagged` |
+| Downloads | `download_added`, `download_completed` (v0.2.0) |
 | Problems | `manual_interaction_required`, `download_failed`, `import_failed`, `queue_stalled`, `missing_digest` |
 | Health | `health_issue`, `health_restored`, `application_update`, `indexer_down`, `indexer_recovered` |
 | Requests | `request_created`, `request_approved`, `request_declined`, `request_available`, `request_failed`, `issue_reported`, `issue_resolved` |
@@ -35,28 +37,46 @@ Which kinds each app emits is listed in [Connecting Apps](Connecting-Apps#events
 
 ## Rules
 
-Create rules under **Rules → New**.
+The **Rules** page lists every rule with its conditions, destinations and order:
+
+![Rules list showing each rule's order, conditions and destinations](images/09b-rules.png)
+
+Create rules under **Rules → New**. Since v0.2.0 this is a visual builder with a **When…** section (conditions) and a **Then send to…** section (actions):
+
+![Visual rule builder with app icons, grouped event kinds, keywords, received-via, quiet hours and throttle](images/09-rule-builder.png)
 
 | Field | Behaviour |
 |---|---|
-| Name | Also determines evaluation order (see below) |
+| Name | Display name; breaks ties in the evaluation order |
+| Order | Lower values are evaluated first (default `0`). *v0.2.0* |
 | Enabled | Disabled rules never match |
+| Applications | Specific app kinds, shown with their icons; **empty = all** |
 | Sources | Specific sources; **empty = all** |
-| Apps | Specific app kinds; **empty = all** |
-| Event types | Specific kinds; **empty = all** |
+| Event kinds | Grouped by category, each with a hint of the apps that emit it; **empty = all** |
 | Minimum severity | Event severity must be ≥ this value |
+| Title or summary contains | Comma-separated, case-insensitive; the event must contain **at least one**. *v0.2.0* |
+| Exclude keywords | Comma-separated, case-insensitive; the event is rejected if it contains **any**. *v0.2.0* |
+| Received via | Origins: webhook, poll, Apprise ingest, ntfy ingest, manual…; **empty = all**. *v0.2.0* |
+| Quiet hours | From/Until (local time given as a UTC offset in minutes, e.g. `60` for UTC+01:00). The rule doesn't match during this window. **Still send failures** lets failure events through. *v0.2.0* |
+| Throttle | At most *N* deliveries per *X* minutes per destination. Extra events are dropped. *v0.2.0* |
 | Destinations | One or more destinations to deliver to |
 | Template | *Built-in* (per app and event) or a custom template |
+
+Keyword lists hold up to 20 entries.
+
+**Test rule** (at the bottom of a saved rule) evaluates the rule against a sample event that you describe (app, event, severity, received via, source, optional title). It shows which condition passed or failed. Nothing is sent.
 
 ### Matching semantics
 
 - A rule matches when **all** of its non-empty filters match and the severity threshold is met.
-- Rules are evaluated sorted by **name** (then ID). For each destination, the **first** matching rule wins, so an event is delivered **at most once per destination**, even if several rules target it.
+- Rules are evaluated sorted by **order**, then **name** (then ID). Existing rules have order `0`, so they keep their previous name-based order. For each destination, the **first** matching rule wins, so an event is delivered **at most once per destination**, even if several rules target it.
 - Disabled destinations are skipped.
 - With no rules, events are stored but nothing is sent.
+- Throttle counters are kept in memory per hub process and reset when the hub restarts.
+- [Newsletters](Newsletters) are not routed through rules: they go straight to their own destinations.
 
 > [!TIP]
-> To give a destination a special template for certain events, create a narrowly-filtered rule whose name sorts **before** the general rule (e.g. `10 Sonarr failures` and `90 Everything`).
+> To give a destination a special template for certain events, create a narrowly-filtered rule with a **lower order** than the general rule (e.g. order `10` for *Sonarr failures* and `90` for *Everything*).
 
 ### Examples
 
@@ -66,6 +86,8 @@ Create rules under **Rules → New**.
 | Only problems to Pushover | — | — | — | `warning` | Pushover |
 | New episodes to Discord | — | Sonarr | `imported`, `upgraded` | `info` | Discord |
 | Requests to email | — | Seerr, Ombi | `request_created`, `request_available` | `info` | Resend |
+| Finished downloads, but not at night | — | qBittorrent, slskd, JDownloader | `download_completed` | `info` | ntfy, quiet hours 23:00–07:00 |
+| No more than 10 alerts an hour | — | — | — | `warning` | Pushover, throttle 10 / 60 min |
 
 ## Templates
 
@@ -82,7 +104,26 @@ Body selection per destination: **HTML** if the service supports it and an HTML 
 
 ### Built-in templates
 
-A built-in template exists for every app/event combination (`<app>.<kind>`) plus generic fallbacks (`generic.<kind>`). Browse them under **Templates**, preview them with sample data, and click **Customize** to create an editable copy. Custom templates keep a version history and can be **restored** to an earlier version.
+A built-in template exists for every app/event combination (`<app>.<kind>`) plus generic fallbacks (`generic.<kind>`) and four [newsletter templates](Newsletters#templates) (`newsletter.<style>`). Browse them under **Templates**, preview them with sample data, and click **Customize** to create an editable copy. Custom templates keep a version history and can be **restored** to an earlier version.
+
+![Templates list with built-in and custom templates](images/10-templates.png)
+
+![Preview of a built-in template rendered as a modern email with the app's icon and colour](images/10b-template-builtin-preview.png)
+
+Since v0.2.0 built-in emails use a modern, responsive, dark-mode-aware layout. It has the app's **original icon and brand colour** in the header, a poster when remote images are allowed, and a fact panel.
+
+### Template editor
+
+![Template editor with Subject/Text/Markdown/HTML tabs, the variable palette and a live light/dark mail preview](images/14-template-editor.png)
+
+- **Tabs** for Subject, Text, Markdown and HTML, with line and character counts. Errors show the line number.
+- **Start from** a preset (*Card*, *Minimal*, *Compact*, *Plain text*), or press **Customize** on a built-in template.
+- **Live preview** for any sample app and event, shown as subject/text/Markdown or as an email in a **Light** or **Dark** mail client.
+- **Variable palette** with a filter to find a variable quickly.
+- **Version history** with line diffs and one-click restore.
+
+> [!NOTE]
+> The **Dark** preview is an approximation: it inverts the email's colours instead of running a real mail client's dark mode, so check important emails in your actual client. The UI has no JavaScript, so the variable filter is a small form that **reloads the page**.
 
 ### Variables
 
@@ -99,6 +140,7 @@ A built-in template exists for every app/event combination (`<app>.<kind>`) plus
 | `event.fields` | App-specific fields (empty when redacted) |
 | `event.sensitive` / `event.redacted` | Sensitivity flags |
 | `brand` | Workspace brand name (default `NotifyWizard`) |
+| `images` | `true` if the destination allows remote images |
 
 Common fields by app (all optional; check with `is defined`):
 
@@ -116,6 +158,11 @@ Common fields by app (all optional; check with `is defined`):
 | Recyclarr | `instance`, `cf_created`, `cf_updated`, `profiles_updated` |
 | Audiobookshelf | `library`, `book`, `author`, `podcast`, `episode_title`, `app_url`, `poster_url` |
 | BookOrbit / Shelfmark | `book`, `author`, `format`, `request_user`, `app_url`, `poster_url` |
+| qBittorrent | `name`, `category`, `tags`, `size_bytes`, `ratio`, `tracker`, `state`, `eta`, `count`, `items`, `app_url` |
+| Soulseek (slskd) | `username`, `filename`, `files_count`, `size_bytes`, `count`, `items`, `app_url` |
+| JDownloader | `package`, `name`, `files_count`, `size_bytes`, `host`, `count`, `items` |
+| Questarr | `game`, `platform`, `year`, `request_user`, `quality`, `size_bytes`, `indexer`, `download_client`, `app_url`, `poster_url` |
+| ntfy ingest | `body`, `topic`, `tags`, `priority`, `link` (see [ntfy-compatible Ingest](ntfy-Ingest)) |
 
 ### Language restrictions
 
@@ -125,7 +172,7 @@ Common fields by app (all optional; check with `is defined`):
 | `{% for %}` / `{% endfor %}` | `include`, `import`, `extends` (no template loader) |
 | Expressions `{{ … }}` | `for … recursive`, `*` / `**` operators |
 
-**Filters:** `truncate(length=255, end="…")`, `upper`, `lower`, `default(value, boolean=false)`, `join(sep="")`, `filesizeformat`, `datetimeformat`, `severity_color`.
+**Filters:** `truncate(length=255, end="…")`, `upper`, `lower`, `default(value, boolean=false)`, `join(sep="")`, `filesizeformat`, `datetimeformat`, `date` (short date such as `9 Mar 2025`, v0.2.0), `severity_color`.
 **Tests:** `defined`, `undefined`, `none`.
 
 `trim_blocks` and `lstrip_blocks` are enabled. Each template part is limited to 32 KiB of source and 256 KiB of output; rendering is bounded by a fuel budget and recursion limit.

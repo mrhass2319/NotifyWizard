@@ -88,6 +88,9 @@ pub struct LocalSecrets {
     pub webhook_username: Option<SecretString>,
     pub webhook_password: Option<SecretString>,
     pub ingest_key: Option<SecretString>,
+    /// Login for apps without API keys (qBittorrent, JDownloader).
+    pub username: Option<String>,
+    pub password: Option<SecretString>,
 }
 
 fn take(v: &mut Option<String>) -> Option<SecretString> {
@@ -107,6 +110,8 @@ pub fn unseal_secrets(secret: &SecretKey, sealed_b64: &str) -> anyhow::Result<Lo
         webhook_username: take(&mut s.webhook_username),
         webhook_password: take(&mut s.webhook_password),
         ingest_key: take(&mut s.ingest_key),
+        username: s.username.take().map(|u| u.trim().to_owned()).filter(|u| !u.is_empty()),
+        password: take(&mut s.password),
     })
 }
 
@@ -122,11 +127,15 @@ mod tests {
             webhook_username: Some("sonarr".into()),
             webhook_password: Some("pw".into()),
             ingest_key: None,
+            username: Some("admin".into()),
+            password: Some("hunter2".into()),
         };
         let json = serde_json::to_vec(&secrets).unwrap_or_default();
         let sealed = sk.public_key().seal(&mut OsRng, &json).unwrap_or_default();
         let opened = unseal_secrets(&sk, &B64.encode(&sealed)).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(opened.api_key.as_ref().map(|s| s.expose_secret().to_owned()), secrets.api_key);
+        assert_eq!(opened.username.as_deref(), Some("admin"));
+        assert_eq!(opened.password.as_ref().map(|s| s.expose_secret().to_owned()).as_deref(), Some("hunter2"));
         assert_eq!(opened.webhook_username.as_ref().map(|s| s.expose_secret().to_owned()).as_deref(), Some("sonarr"));
         assert!(opened.ingest_key.is_none());
 

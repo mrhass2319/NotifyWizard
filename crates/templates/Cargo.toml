@@ -15,7 +15,7 @@ shared-types.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-minijinja = { workspace = true, features = ["fuel"] }
+minijinja = { workspace = true, features = ["fuel", "serde"] }
 ammonia.workspace = true
 pulldown-cmark.workspace = true
 chrono.workspace = true

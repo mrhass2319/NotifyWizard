@@ -1,0 +1,9 @@
+[
+  {"id": 1, "movieId": 42, "eventType": "downloadFolderImported", "date": "2025-03-02T08:00:00Z",
+   "quality": {"quality": {"name": "Bluray-1080p"}},
+   "movie": {"id": 42, "title": "Dune: Part Two", "year": 2024, "tmdbId": 693134, "imdbId": "tt15239678", "runtime": 166,
+     "studio": "Legendary Pictures", "genres": ["Science Fiction", "Adventure"],
+     "ratings": {"imdb": {"value": 8.5}, "tmdb": {"value": 8.2}},
+     "images": [{"coverType": "poster", "remoteUrl": "https://image.tmdb.org/t/p/original/poster.jpg"}]}},
+  {"id": 2, "movieId": 43, "eventType": "downloadFolderImported", "date": "2025-03-04T08:00:00Z"}
+]

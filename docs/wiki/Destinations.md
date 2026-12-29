@@ -9,6 +9,16 @@ A **destination** is where a notification goes. NotifyWizard has two delivery en
 
 Create destinations under **Destinations → New**: pick a service and fill in the form, or paste an Apprise URL. Use **Test** to send a message immediately.
 
+![Destinations list with each destination's service, redacted URL, status and test button](images/08-destinations.png)
+
+### Building a URL
+
+If you don't know a service's URL format, use the **[URL builder](URL-Builder)** (`/url-builder`, new in v0.2.0). Pick a service, fill in its fields, and press **Create destination from this URL**. It covers every apprise-rs service and can also take apart an existing URL for editing.
+
+![URL builder service picker with popular services and search](images/06-url-builder.png)
+
+![Discord URL builder with webhook id and token fields and the generated, redacted URL](images/07-url-builder-discord.png)
+
 > [!TIP]
 > Fastest check without any account: `ntfys://ntfy.sh/<random-topic>`, then open `https://ntfy.sh/<random-topic>` in a browser.
 
@@ -56,7 +66,7 @@ Tier 2 ports nearly every network-capable upstream plugin. These services are co
 | Transactional email & cloud | Brevo, MailerSend, Mailgun, Postmark, Resend, SendGrid, SendPulse, SparkPost, SMTP2GO, Groundmail, AWS SES, AWS SNS, AWS WhatsApp, Office 365 / Graph, FCM, Web Push (VAPID) |
 | Non-HTTP protocols | Remote syslog (`rsyslog`), MQTT 3.1.1, IRC, XMPP, Growl (GNTP), AMQP 0-9-1, SMPP, APRS-IS |
 
-The full searchable catalog, with an example URL for every service, is on the **Destinations** page in the UI.
+The full searchable catalog, with an example URL and a form for every service, is in the [URL builder](URL-Builder).
 
 Selected examples:
 

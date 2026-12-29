@@ -2,9 +2,10 @@
 {% block title %}Sign in{% endblock %}
 {% block content %}
 <h1>Sign in</h1>
+<p class="lead">Notifications for your media stack.</p>
 {% if oidc_enabled %}
 <p><a class="btn btn-primary btn-block" href="/auth/oidc/start">Sign in with single sign-on</a></p>
-{% if local_login %}<p class="divider"><span>or</span></p>{% endif %}
+{% if local_login %}<p class="or-divider">or</p>{% endif %}
 {% endif %}
 {% if local_login %}
 <form method="post" action="/login" class="stack">
@@ -19,5 +20,5 @@
 {% elif not oidc_enabled %}
 <p>No sign-in method is enabled. Contact the administrator.</p>
 {% endif %}
-<p class="muted small">Access is by invitation only.</p>
+<p class="muted small center">Access is by invitation only.</p>
 {% endblock %}

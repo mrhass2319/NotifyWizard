@@ -1,7 +1,7 @@
 //! chat batch tests: parsing, redaction and wiremock contracts.
 
 use ::url::Url;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit as _, Mac};
 use serde_json::{json, Value};
 use sha2::Sha256;
 use wiremock::matchers::{body_partial_json, body_string_contains, header, header_exists, method, path, query_param};

@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block title %}{{ n.name if n.id else "New newsletter" }}{% endblock %}
+{% block content %}
+{% import "macros.html" as m %}
+<div class="page-header">
+  {{ m.back("/newsletters", "Newsletters") }}
+  <h1>{{ n.name if n.id else "New newsletter" }}</h1>
+  {% if n.id %}<p class="subtitle muted">{{ n.schedule }}{% if next_run %} · next run {{ next_run }}{% endif %}</p>{% endif %}
+  {% if n.id and can_operate %}
+  <div class="actions">
+    {{ m.post_button("/newsletters/" ~ n.id ~ "/send", csrf, "Send now", "btn", "Collect the last period from the connectors now and send it to the selected destinations?") }}
+    {{ m.post_button("/newsletters/" ~ n.id ~ "/delete", csrf, "Delete", "btn btn-danger", "Delete this newsletter and its run history?") }}
+  </div>
+  {% endif %}
+</div>
+{% if error %}<div class="flash flash-error" role="alert">{{ error }}</div>{% endif %}
+
+<div class="split">
+<form method="post" action="{{ '/newsletters/' ~ n.id if n.id else '/newsletters' }}" class="stack" id="newsletter-form">
+  <input type="hidden" name="_csrf" value="{{ csrf }}">
+  <input type="hidden" name="id" value="{{ n.id }}">
+  <fieldset class="group card" {% if not can_operate %}disabled{% endif %}>
+    <legend>General</legend>
+    <div class="form-grid">
+      <div class="field"><label for="name">Name</label><input id="name" name="name" required maxlength="100" value="{{ n.name }}" placeholder="Weekly digest"></div>
+      <div class="field"><label for="title">Email title</label><input id="title" name="title" required maxlength="200" value="{{ n.title }}"></div>
+    </div>
+    <div class="field"><label for="intro">Intro (optional)</label><textarea id="intro" name="intro" rows="3" maxlength="2000">{{ n.intro }}</textarea></div>
+    <div class="field"><label for="footer">Footer (optional)</label><textarea id="footer" name="footer" rows="2" maxlength="1000">{{ n.footer }}</textarea></div>
+    <div class="checks">
+      <label><input type="checkbox" name="enabled" value="1"{% if n.enabled %} checked{% endif %}> Enabled (send on schedule)</label>
+      <label><input type="checkbox" name="skip_if_empty" value="1"{% if n.skip_if_empty %} checked{% endif %}> Skip sending when nothing new was added</label>
+    </div>
+  </fieldset>
+
+  <fieldset class="group card" {% if not can_operate %}disabled{% endif %}>
+    <legend>Schedule</legend>
+    <div class="form-grid">
+      <div class="field"><label for="frequency">Frequency</label>
+        <select id="frequency" name="frequency">{% for f in frequencies %}<option value="{{ f.slug }}"{% if f.slug == n.frequency %} selected{% endif %}>{{ f.label }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="weekday">Weekday (weekly)</label>
+        <select id="weekday" name="weekday">{% for d in weekdays %}<option value="{{ d.value }}"{% if d.value == n.weekday %} selected{% endif %}>{{ d.label }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="day_of_month">Day of month (monthly)</label><input id="day_of_month" name="day_of_month" type="number" min="1" max="28" value="{{ n.day_of_month }}"></div>
+      <div class="field"><label for="hour">Hour</label><input id="hour" name="hour" type="number" min="0" max="23" value="{{ n.hour }}"></div>
+      <div class="field"><label for="minute">Minute</label><input id="minute" name="minute" type="number" min="0" max="59" value="{{ n.minute }}"></div>
+      <div class="field"><label for="timezone">Time zone</label>
+        <select id="timezone" name="timezone">{% for tz in timezones %}<option{% if tz == n.timezone %} selected{% endif %}>{{ tz }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="lookahead_days">"Coming soon" look-ahead (days)</label><input id="lookahead_days" name="lookahead_days" type="number" min="0" max="31" value="{{ n.lookahead_days }}"></div>
+    </div>
+    <p class="hint small muted">Each run covers the period since the previous scheduled time (a day, a week or a month).</p>
+  </fieldset>
+
+  <fieldset class="group card" {% if not can_operate %}disabled{% endif %}>
+    <legend>Content per application</legend>
+    {% if source_groups %}
+    {% for g in source_groups %}
+    <fieldset class="group">
+      <legend>{{ m.app_icon(g.slug) }} {{ g.name }} <span class="muted small">{{ g.app }}{% if not g.source_enabled %} · source disabled{% endif %}</span></legend>
+      <label><input type="checkbox" name="src_{{ g.id }}_enabled" value="1"{% if g.enabled %} checked{% endif %}> Include this source</label>
+      <div class="checks">
+        {% for s in g.sections %}<label><input type="checkbox" name="src_{{ g.id }}_section" value="{{ s.slug }}"{% if s.checked %} checked{% endif %}> {{ s.label }}</label>{% endfor %}
+      </div>
+      <div class="form-grid">
+        <div class="field"><label for="cat-{{ g.id }}">Only categories / genres / libraries (comma-separated, empty = all)</label>
+          <input id="cat-{{ g.id }}" name="src_{{ g.id }}_categories" maxlength="2000" value="{{ g.categories }}" placeholder="e.g. Anime, Documentary"></div>
+        <div class="field"><label for="max-{{ g.id }}">Max items per section</label>
+          <input id="max-{{ g.id }}" name="src_{{ g.id }}_max_items" type="number" min="1" max="50" value="{{ g.max_items }}"></div>
+      </div>
+    </fieldset>
+    {% endfor %}
+    {% else %}
+    <p class="muted">No sources support newsletters yet. Add Sonarr, Radarr, Lidarr, Audiobookshelf, BookOrbit or Shelfmark under <a href="/connections">Connections</a>.</p>
+    {% endif %}
+    <p><strong>Details per item</strong></p>
+    <div class="checks">
+      {% for d in details %}<label><input type="checkbox" name="detail" value="{{ d.slug }}"{% if d.checked %} checked{% endif %}> {{ d.label }}</label>{% endfor %}
+    </div>
+  </fieldset>
+
+  <fieldset class="group card" {% if not can_operate %}disabled{% endif %}>
+    <legend>Look &amp; delivery</legend>
+    <div class="field"><label for="template">Template style</label>
+      <select id="template" name="template">{% for t in templates %}<option value="{{ t.value }}"{% if t.value == n.template %} selected{% endif %}>{{ t.name }} ({{ t.group }})</option>{% endfor %}</select></div>
+    <p><strong>Destinations</strong> <span class="muted small">Email destinations get the HTML version; Apprise destinations get Markdown/text.</span></p>
+    {% if destinations %}
+    <div class="checks">
+      {% for d in destinations %}<label><input type="checkbox" name="destination" value="{{ d.id }}"{% if d.checked %} checked{% endif %}> {{ d.name }} <span class="muted small">{{ d.format }}{% if not d.enabled %} · disabled{% endif %}</span></label>{% endfor %}
+    </div>
+    {% else %}<p class="muted">No destinations yet: <a href="/destinations">add one</a>.</p>{% endif %}
+    <details{% if n.audience_id %} open{% endif %}>
+      <summary>Resend audience broadcast (optional)</summary>
+      <div class="form-grid">
+        <div class="field"><label for="audience_destination">Send as (Resend destination)</label>
+          <select id="audience_destination" name="audience_destination"><option value="">—</option>{% for d in resend %}<option value="{{ d.id }}"{% if d.id == n.audience_destination %} selected{% endif %}>{{ d.name }}</option>{% endfor %}</select></div>
+        <div class="field"><label for="audience_id">Audience id</label><input id="audience_id" name="audience_id" maxlength="100" value="{{ n.audience_id or '' }}" placeholder="78261eea-8f8b-4381-83c6-79fa7120f1cf"></div>
+      </div>
+      <p class="hint small muted">Resend sends one broadcast to every contact of the audience (with their unsubscribe link).</p>
+    </details>
+  </fieldset>
+
+  {% if can_operate %}
+  <p class="actions">
+    <button type="submit" class="btn btn-primary">Save</button>
+    <button type="submit" class="btn" formaction="/newsletters/preview" formtarget="newsletter-preview">Preview changes</button>
+  </p>
+  {% endif %}
+</form>
+
+<section class="card stack">
+  <div class="card-header"><h2>Preview</h2></div>
+  <p class="muted small">Uses the latest collected data when available, otherwise sample items for the selected sections.</p>
+  <iframe class="preview-frame" sandbox name="newsletter-preview" title="Newsletter preview" src="{{ ('/newsletters/' ~ n.id ~ '/preview') if n.id else 'about:blank' }}"></iframe>
+</section>
+</div>
+
+{% if n.id %}
+<section class="card">
+  <div class="card-header"><h2>{{ m.icon("history") }} Run history</h2></div>
+  {% if runs %}
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">Period</th><th scope="col">Status</th><th scope="col">Sources</th><th scope="col">Items</th><th scope="col">Started</th><th scope="col">Sent</th></tr></thead>
+    <tbody>
+    {% for r in runs %}
+    <tr>
+      <td><a href="/newsletters/{{ n.id }}/runs/{{ r.period_key }}">{{ r.period_key }}</a>{% if r.manual %} <span class="chip">manual</span>{% endif %}</td>
+      <td>{{ m.badge(r.level, r.status) }}</td>
+      <td>{{ r.reported }}/{{ r.sources }}</td>
+      <td>{{ r.items }}</td>
+      <td class="small">{{ r.created_at|dt }}</td>
+      <td class="small">{{ r.sent_at|dt if r.sent_at else "—" }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p class="muted">No runs yet.</p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

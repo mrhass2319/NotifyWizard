@@ -4,6 +4,7 @@ pub mod auth;
 pub mod config;
 pub mod delivery;
 pub mod models;
+pub mod newsletter;
 pub mod oidc;
 pub mod repo;
 pub mod routing;

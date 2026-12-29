@@ -2,17 +2,20 @@
 {% block title %}Destinations{% endblock %}
 {% block content %}
 {% import "macros.html" as m %}
-<div class="page-head">
-  <h1>Destinations</h1>
-  <p class="muted">Where notifications go: any supported Apprise service URL, or email through Resend.</p>
+<div class="page-header">
+  <div>
+    <h1>Destinations</h1>
+    <p class="subtitle">Where notifications go: any supported Apprise service URL, or email through Resend.</p>
+  </div>
   {% if can_operate %}
-  <p class="actions">
-    <a class="btn btn-primary" href="/destinations/new?kind=apprise">Add Apprise destination</a>
-    <a class="btn" href="/destinations/new?kind=resend">Add email (Resend)</a>
-  </p>
+  <div class="actions">
+    <a class="btn btn-primary" href="/destinations/new?kind=apprise">{{ m.icon("plus") }}Add Apprise destination</a>
+    <a class="btn" href="/destinations/new?kind=resend">{{ m.icon("plus") }}Add email (Resend)</a>
+    <a class="btn btn-ghost" href="/url-builder">{{ m.icon("url_builder") }}URL builder</a>
+  </div>
   {% endif %}
 </div>
-{% if not resend_configured %}<p class="muted small">Email via Resend needs an API key in <a href="/settings">Settings</a>.</p>{% endif %}
+{% if not resend_configured %}<p class="notice notice-info small">Email via Resend needs an API key in <a href="/settings">Settings</a>.</p>{% endif %}
 
 {% if destinations %}
 <div class="table-wrap card">
@@ -21,10 +24,10 @@
   <tbody>
   {% for d in destinations %}
   <tr>
-    <td><a href="/destinations/{{ d.id }}">{{ d.name }}</a></td>
+    <td><a class="strong" href="/destinations/{{ d.id }}">{{ d.name }}</a></td>
     <td>{{ "Email (Resend)" if d.kind == "resend" else d.service }}</td>
     <td class="mono small break">{{ d.summary }}</td>
-    <td class="small">{% if d.allow_sensitive %}<span class="tag">sensitive content</span>{% endif %}{% if d.allow_remote_images %}<span class="tag">remote images</span>{% endif %}</td>
+    <td class="small">{% if d.allow_sensitive %}<span class="chip">sensitive content</span>{% endif %}{% if d.allow_remote_images %}<span class="chip">remote images</span>{% endif %}</td>
     <td>{{ m.badge("enabled" if d.enabled else "disabled") }}</td>
     <td class="actions-cell">
       {% if can_operate %}
@@ -32,7 +35,7 @@
         <input type="hidden" name="_csrf" value="{{ csrf }}">
         <label class="sr-only" for="test-app-{{ loop.index }}">Sample app</label>
         <select id="test-app-{{ loop.index }}" name="app" class="select-small">{% for a in apps %}<option value="{{ a.slug }}">{{ a.name }}</option>{% endfor %}</select>
-        <button type="submit" class="btn btn-small">Send test</button>
+        <button type="submit" class="btn btn-small">{{ m.icon("play") }}Send test</button>
       </form>
       {% endif %}
     </td>
@@ -42,7 +45,7 @@
 </table>
 </div>
 {% else %}
-{{ m.empty("No destinations yet", "Add a Discord, Telegram, ntfy, Gotify, Pushover, Slack… URL or an email recipient list.", "/destinations/new" if can_operate else none, "Add destination") }}
+{{ m.empty("No destinations yet", "Add a Discord, Telegram, ntfy, Gotify, Pushover, Slack… URL or an email recipient list.", "/destinations/new" if can_operate else none, "Add destination", "destinations") }}
 {% endif %}
 
 <section class="card">

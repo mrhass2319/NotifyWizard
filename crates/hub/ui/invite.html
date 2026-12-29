@@ -2,7 +2,7 @@
 {% block title %}Accept invitation{% endblock %}
 {% block content %}
 <h1>Join {{ workspace }}</h1>
-<p>You were invited as <strong>{{ role }}</strong> using <strong>{{ email }}</strong>.</p>
+<p class="lead">You were invited as <strong>{{ role }}</strong> using <strong>{{ email }}</strong>.</p>
 {% if existing %}
 <p>You already have an account with this email. Accept to add this workspace to it, then sign in as usual.</p>
 <form method="post" action="/invite/{{ token }}" class="stack">
@@ -13,7 +13,7 @@
 {% if oidc_enabled %}
 <p><a class="btn btn-primary btn-block" href="/auth/oidc/start?invite={{ token }}">Continue with single sign-on</a></p>
 <p class="muted small">Your identity provider must report the verified email {{ email }}.</p>
-{% if local_login %}<p class="divider"><span>or create a password</span></p>{% endif %}
+{% if local_login %}<p class="or-divider">or create a password</p>{% endif %}
 {% endif %}
 {% if local_login %}
 <form method="post" action="/invite/{{ token }}" class="stack">

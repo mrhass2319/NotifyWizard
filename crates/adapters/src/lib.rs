@@ -9,14 +9,22 @@
 mod audiobookshelf;
 mod bazarr;
 mod bookorbit;
+mod downloads;
 mod event;
+mod health;
 pub mod http;
+mod jdownloader;
+mod newsletter;
+pub mod ntfy;
 mod ombi;
+mod qbittorrent;
+mod questarr;
 mod recyclarr;
 mod requests;
 mod seerr;
 mod servarr;
 mod shelfmark;
+mod slskd;
 mod unpackerr;
 
 use chrono::Utc;
@@ -24,6 +32,7 @@ use secrecy::SecretString;
 use shared_types::{AppKind, Capabilities, EventKind, NormalizedEvent, Origin, PollState, Severity, SourceStatus};
 
 pub use event::RECENT_KEYS_MAX;
+pub use ntfy::{from_ntfy, NtfyMessage};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AdapterError {
@@ -46,6 +55,9 @@ pub struct SourceSpec {
     /// Base URL including any URL base, without trailing slash.
     pub base_url: url::Url,
     pub api_key: Option<SecretString>,
+    /// Login name for apps using username/password auth (qBittorrent, JDownloader basic auth).
+    pub username: Option<String>,
+    pub password: Option<SecretString>,
 }
 
 fn has_webhook(app: AppKind) -> bool {
@@ -53,7 +65,23 @@ fn has_webhook(app: AppKind) -> bool {
 }
 
 fn has_ingest(app: AppKind) -> bool {
-    matches!(app, AppKind::Audiobookshelf | AppKind::Shelfmark | AppKind::Bazarr | AppKind::Recyclarr)
+    matches!(
+        app,
+        AppKind::Audiobookshelf
+            | AppKind::Shelfmark
+            | AppKind::Bazarr
+            | AppKind::Recyclarr
+            | AppKind::Questarr
+            | AppKind::Custom
+    )
+}
+
+fn has_ntfy_ingest(app: AppKind) -> bool {
+    has_ingest(app) || matches!(app, AppKind::Qbittorrent | AppKind::Slskd | AppKind::Jdownloader)
+}
+
+fn has_poll(app: AppKind) -> bool {
+    app != AppKind::Custom
 }
 
 /// What each app supports (webhook, poll, ingest, events).
@@ -115,14 +143,25 @@ pub fn capabilities(app: AppKind) -> Capabilities {
         AppKind::Unpackerr => vec![ExtractionStarted, ExtractionComplete, ExtractionFailed],
         AppKind::Recyclarr => vec![SyncCompleted, SyncFailed],
         AppKind::Audiobookshelf => vec![BookAdded, PodcastEpisodeDownloaded, BackupCompleted, BackupFailed, FeedFailed],
+        AppKind::Qbittorrent => vec![DownloadAdded, DownloadCompleted, DownloadFailed, QueueStalled],
+        AppKind::Slskd | AppKind::Jdownloader => vec![DownloadAdded, DownloadCompleted, DownloadFailed],
+        AppKind::Questarr => vec![MediaAdded, Grab, Imported, DownloadFailed],
+        AppKind::Custom => Vec::new(),
     };
     if app.is_core() {
         events.extend(HEALTH);
     }
-    if has_ingest(app) {
+    if has_ntfy_ingest(app) {
         events.push(Generic);
     }
-    Capabilities { webhook: has_webhook(app), poll: true, apprise_ingest: has_ingest(app), events }
+    Capabilities {
+        webhook: has_webhook(app),
+        poll: has_poll(app),
+        apprise_ingest: has_ingest(app),
+        ntfy_ingest: has_ntfy_ingest(app),
+        newsletter: app.supports_newsletter(),
+        events,
+    }
 }
 
 /// Parse a native webhook body. May return zero events (e.g. unsupported
@@ -184,6 +223,23 @@ pub fn from_apprise_ingest(
     ev
 }
 
+/// Collect newsletter data for one job (read-only GETs only).
+pub async fn newsletter(
+    client: &reqwest::Client,
+    spec: &SourceSpec,
+    job: &shared_types::NewsletterJob,
+) -> Result<Vec<shared_types::NewsletterSectionReport>, AdapterError> {
+    newsletter::collect(&http::Api { client, spec }, job).await
+}
+
+/// Query the upstream app's health endpoints (read-only).
+pub async fn health(
+    client: &reqwest::Client,
+    spec: &SourceSpec,
+) -> Result<Vec<shared_types::HealthCheck>, AdapterError> {
+    health::collect(&http::Api { client, spec }).await
+}
+
 pub struct PollResult {
     pub events: Vec<NormalizedEvent>,
     pub status: SourceStatus,
@@ -211,6 +267,10 @@ pub async fn poll(
             AppKind::BookOrbit => bookorbit::poll(&api, state).await?,
             AppKind::Audiobookshelf => audiobookshelf::poll(&api, state).await?,
             AppKind::Shelfmark => shelfmark::poll(&api, state).await?,
+            AppKind::Qbittorrent => qbittorrent::poll(&api, state).await?,
+            AppKind::Slskd => slskd::poll(&api, state).await?,
+            AppKind::Jdownloader => jdownloader::poll(&api, state).await?,
+            AppKind::Questarr => questarr::poll(&api, state).await?,
             _ => return Err(AdapterError::Unsupported("polling")),
         }
     };
@@ -231,6 +291,7 @@ pub async fn poll(
             last_webhook_at: None,
             last_error: None,
             capabilities: capabilities(spec.app),
+            health: Vec::new(),
         },
     })
 }

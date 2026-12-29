@@ -24,14 +24,33 @@ Turn Sonarr, Radarr, Lidarr, Prowlarr, Seerr and friends into rich, templated no
 
 | | |
 |---|---|
-| 🔌 **14 apps out of the box** | Sonarr, Radarr, Lidarr, Prowlarr, Whisparr (v2 / Eros), Seerr/Overseerr/Jellyseerr, Ombi, Unpackerr, Audiobookshelf, Bazarr, Shelfmark, Recyclarr, BookOrbit. Supports webhooks, Apprise-style pushes and read-only API polling. |
-| 📣 **214 notification services** | `apprise-rs` is a native Rust port of every network-capable [Apprise](https://github.com/caronc/apprise) plugin: Discord, Telegram, Slack, Teams, Matrix, ntfy, Gotify, Pushover, email, SMS gateways, MQTT and more. |
-| ✉️ **Resend email** | HTML and text email with idempotency keys and signed delivery, bounce and complaint webhooks. |
-| 🎨 **App-specific templates** | Built-in HTML/CSS and text templates for every app and event type, a live sandboxed preview, and per-workspace overrides. |
-| 🖥️ **Modern, JavaScript-free web UI** | One page to connect apps, plus destinations, rules, deliveries (with retry and replay), audit log, members and SSO. |
+| 🔌 **18 apps out of the box** | Sonarr, Radarr, Lidarr, Prowlarr, Whisparr (v2 / Eros), Seerr/Overseerr/Jellyseerr, Ombi, Unpackerr, Audiobookshelf, Bazarr, Shelfmark, Recyclarr, BookOrbit, plus **new in v0.2.0**: qBittorrent, Soulseek (slskd), JDownloader and Questarr. Any other app can push to the Apprise or **ntfy-compatible** ingest. |
+| 📰 **Newsletters** | Scheduled daily, weekly or monthly digests of what's new and coming soon, read straight from the Sonarr, Radarr, Lidarr, Audiobookshelf, BookOrbit and Shelfmark APIs. Choose per-app sections and categories and one of four templates. |
+| 📣 **214 notification services** | `apprise-rs` is a native Rust port of every network-capable [Apprise](https://github.com/caronc/apprise) plugin: Discord, Telegram, Slack, Teams, Matrix, ntfy, Gotify, Pushover, email, SMS gateways, MQTT and more. A built-in **URL builder** creates the URL for any of them. |
+| ✉️ **Resend email** | Modern, responsive, dark-mode-aware HTML email with idempotency keys and signed delivery, bounce and complaint webhooks. Newsletters can go out as Resend audience broadcasts. |
+| 🎨 **App-specific templates** | Built-in templates for every app and event, with original app icons and colours. The tabbed editor has a variable palette, version history and a live preview in light or dark mail clients. |
+| 🖥️ **Modern, JavaScript-free web UI** | A redesigned dashboard with app health at a glance, a visual rule builder (keywords, quiet hours, throttling, "test rule"), deliveries with retry and replay, an audit log, members and SSO. Works on phones too. |
+| 🩺 **Health checks** | The connector reads each app's health API (Servarr health, Seerr/Bazarr status, qBittorrent disk space, slskd connection…) and shows badges in the UI. |
 | 🔐 **Encrypted object store database** | Every record is encrypted with AES-256-GCM under rotatable master keys. App API keys are sealed to the connector, so the hub never sees them. |
 | 🔒 **Built-in hardened HTTPS** | rustls with aws-lc-rs: TLS 1.3 only, post-quantum `X25519MLKEM768`, HTTP/2 and HSTS. Certificates come from an internal name-constrained CA, Let's Encrypt (ACME) or your own files. |
 | 📦 **One static executable** | `notifywizard` for Linux x86_64 and aarch64 (musl), with no runtime dependencies. Ships with a hardened systemd installer and signed build provenance. |
+
+## 📸 Screenshots
+
+<p align="center"><img src="docs/wiki/images/02-dashboard.png" alt="NotifyWizard dashboard with app tiles, health badges, recent activity and upcoming newsletters" width="100%"></p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/wiki/images/09-rule-builder.png" alt="Visual rule builder with app, event, keyword and quiet-hours conditions" width="100%"><br><sub><b>Visual rule builder</b></sub></td>
+    <td width="50%"><img src="docs/wiki/images/11-newsletters.png" alt="Newsletters list with schedules and next run times" width="100%"><br><sub><b>Scheduled newsletters</b></sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/wiki/images/06-url-builder.png" alt="Apprise URL builder service picker" width="100%"><br><sub><b>Apprise URL builder</b></sub></td>
+    <td width="50%"><img src="docs/wiki/images/14-template-editor.png" alt="Template editor with tabs and a live email preview" width="100%"><br><sub><b>Template editor with live preview</b></sub></td>
+  </tr>
+</table>
+
+More screenshots are in the [wiki](https://github.com/mrhass2319/NotifyWizard/wiki).
 
 ## 🏗️ Architecture
 
@@ -39,8 +58,8 @@ Turn Sonarr, Radarr, Lidarr, Prowlarr, Seerr and friends into rich, templated no
 flowchart LR
   subgraph LAN["Your LAN"]
     S["Sonarr / Radarr / Lidarr / …"] -- webhook --> C
-    A["Audiobookshelf / Bazarr / …"] -- Apprise push --> C
-    C -- "read-only GET polling" --> S
+    A["Audiobookshelf / Bazarr / qBittorrent / …"] -- "Apprise / ntfy push" --> C
+    C -- "read-only polling, health,<br/>newsletter data" --> S
     C["notifywizard connector<br/>encrypted local store"]
   end
   C -- "outbound HTTPS only<br/>(CA-pinned)" --> H
@@ -61,7 +80,7 @@ The **connector** sits next to your apps and only ever makes outbound connection
 
 ```bash
 # 1. Download the release for your architecture and verify it
-VER=0.1.1; ARCH=$(uname -m)
+VER=0.2.0; ARCH=$(uname -m)
 curl -LO https://github.com/mrhass2319/NotifyWizard/releases/download/v$VER/notifywizard-$VER-linux-$ARCH.tar.gz
 curl -LO https://github.com/mrhass2319/NotifyWizard/releases/download/v$VER/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
@@ -132,11 +151,11 @@ scripts/build_linux_release.sh                  # static musl release (needs zig
 |---|---|
 | `notifywizard` | The single executable (subcommand dispatcher) |
 | `hub` | Web UI, auth, rules, delivery outbox, connector API |
-| `connector` | LAN agent: webhooks, Apprise ingest, polling, outbox |
+| `connector` | LAN agent: webhooks, Apprise and ntfy ingest, polling, health checks, newsletter jobs, outbox |
 | `apprise-rs` | Rust Apprise engine (214 services) |
 | `resend-client` | Resend email API and webhook verification |
-| `templates` | Sandboxed MiniJinja templates and built-in app templates |
-| `adapters` | Per-app webhook parsers and read-only pollers |
+| `templates` | Sandboxed MiniJinja templates, built-in app and newsletter templates, email layout |
+| `adapters` | Per-app webhook parsers, read-only pollers, health checks and newsletter collectors |
 | `objstore` | Encrypted object store (the database) |
 | `tls-server` | Built-in HTTPS server and certificate management |
 | `shared-types` | Cross-crate contracts and protocol types |
@@ -146,6 +165,15 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and coding standards.
 ## ⚠️ Known limitations
 
 - App support has been checked against upstream source code and API specifications, not against every live app version. Whisparr Eros, Unpackerr `/api/history`, and the BookOrbit/Shelfmark payload shapes are assumptions.
+- New in v0.2.0, also unverified against live instances:
+  - The JDownloader `queryPackages` query is sent as a JSON-array body.
+  - Questarr download failures are inferred from game status changes (`downloading → wanted`).
+  - BookOrbit newsletters read `/api/v1/books`.
+  - The shape of Shelfmark's `/api/status` is assumed.
+  - Sonarr/Radarr/Lidarr newsletters use `history/since` filtered by an `eventType` name.
+  See the [per-app notes](docs/wiki/Connecting-Apps.md#api-assumptions).
+- The template editor's dark preview only approximates a dark-mode mail client (it inverts colours). The variable filter reloads the page, because the UI has no JavaScript.
+- The qBittorrent source form still shows webhook and Apprise toggles that don't apply to it.
 - `apprise-rs` does not port the desktop, OS, printer or USB plugins, and it doesn't support attachments. Tier-2 services are contract-tested against mocks.
 - ACME (Let's Encrypt) issuance is implemented but has not been exercised against a live CA in CI.
 - Storage is the local filesystem only, so run one hub instance per data directory.

@@ -60,7 +60,11 @@ const CLEAN_CONTENT_TAGS: &[&str] = &[
     "template", "textarea", "select", "button", "title",
 ];
 
-const GENERIC_ATTRS: &[&str] = &["style", "title", "align", "lang", "dir"];
+const GENERIC_ATTRS: &[&str] = &["style", "class", "title", "align", "lang", "dir"];
+
+/// Class names user templates may use. They only select rules from the
+/// trusted email layout's `<style>` block (dark mode / mobile stacking).
+pub(crate) const CLASSES: &[&str] = &["nw-muted", "nw-panel", "nw-border", "nw-col", "nw-keep", "nw-btn", "nw-hide-sm"];
 
 const EXACT_CSS_PROPS: &[&str] = &[
     "color",
@@ -74,6 +78,14 @@ const EXACT_CSS_PROPS: &[&str] = &[
     "display",
     "vertical-align",
     "border-radius",
+    "border-collapse",
+    "white-space",
+    "word-break",
+    "overflow-wrap",
+    "letter-spacing",
+    "text-transform",
+    "min-width",
+    "max-height",
 ];
 
 const FORBIDDEN_CSS: &[&str] = &["url(", "expression", "javascript:", "vbscript:", "@import", "\\", "<", "/*", "image"];
@@ -90,6 +102,12 @@ fn css_prop_allowed(p: &str) -> bool {
         || p == "margin"
         || p.starts_with("margin-")
         || ((p == "border" || p.starts_with("border-")) && !p.starts_with("border-image"))
+}
+
+/// Keep only allowlisted class names.
+pub(crate) fn filter_class(value: &str) -> Option<String> {
+    let kept: Vec<&str> = value.split_ascii_whitespace().filter(|c| CLASSES.contains(c)).take(8).collect();
+    (!kept.is_empty()).then(|| kept.join(" "))
 }
 
 /// Keep only allowlisted CSS declarations with safe values.
@@ -140,6 +158,7 @@ fn builder(allow_remote_images: bool) -> ammonia::Builder<'static> {
         .id_prefix(None)
         .attribute_filter(move |element, attribute, value| match (element, attribute) {
             (_, "style") => filter_style(value).map(Cow::Owned),
+            (_, "class") => filter_class(value).map(Cow::Owned),
             ("img", "src") => {
                 let ok = allow_remote_images
                     && value.trim_start().get(..8).is_some_and(|p| p.eq_ignore_ascii_case("https://"));

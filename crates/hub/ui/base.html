@@ -1,20 +1,27 @@
-<!doctype html>
+{% import "macros.html" as mm %}<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="same-origin">
+<meta name="color-scheme" content="dark light">
 <title>{% block title %}{% endblock %} · {{ ws.name }} · NotifyWizard</title>
-<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/app.css?v={{ asset_version }}">
 </head>
 <body>
+{{ mm.sprite() }}
 <a class="skip-link" href="#main">Skip to content</a>
 <div class="layout">
   <header class="sidebar">
-    <div class="brand">
-      <span class="logo" aria-hidden="true">◆</span>
-      <span class="brand-name">NotifyWizard</span>
+    <input type="checkbox" id="nav-toggle" class="nav-toggle-input" aria-label="Show navigation">
+    <div class="sidebar-top">
+      <a class="brand" href="/">
+        <span class="logo" aria-hidden="true"><svg class="i"><use href="#i-logo"></use></svg></span>
+        <span class="brand-name">NotifyWizard<span class="brand-sub">Notification hub</span></span>
+      </a>
+      <label for="nav-toggle" class="btn btn-ghost btn-small nav-toggle">{{ mm.icon("menu") }}<span>Menu</span></label>
     </div>
+    <div class="nav-panel">
     {% if workspaces|length > 1 %}
     <form method="post" action="/workspace/switch" class="ws-switch">
       <input type="hidden" name="_csrf" value="{{ csrf }}">
@@ -22,37 +29,37 @@
       <select id="ws-select" name="workspace_id">
         {% for w in workspaces %}<option value="{{ w.id }}"{% if w.id == ws.id %} selected{% endif %}>{{ w.name }} ({{ w.role }})</option>{% endfor %}
       </select>
-      <button type="submit" class="btn btn-small">Switch</button>
+      <button type="submit" class="btn btn-small">Switch workspace</button>
     </form>
     {% else %}
     <p class="ws-name">{{ ws.name }}</p>
     {% endif %}
     <nav aria-label="Main">
+      {% set nav_groups = [
+        ("Overview", [("dashboard", "/", "Dashboard")]),
+        ("Sources", [("connections", "/connections", "Connections"), ("newsletters", "/newsletters", "Newsletters")]),
+        ("Delivery", [("destinations", "/destinations", "Destinations"), ("url_builder", "/url-builder", "URL builder"), ("rules", "/rules", "Rules"), ("templates", "/templates", "Templates"), ("deliveries", "/deliveries", "Deliveries")]),
+        ("Workspace", [("audit", "/audit", "Audit"), ("members", "/members", "Members"), ("settings", "/settings", "Settings")]),
+      ] %}
+      {% for gname, items in nav_groups %}
+      <p class="nav-label">{{ gname }}</p>
       <ul class="nav">
-        {% set items = [
-          ("dashboard", "/", "Dashboard"),
-          ("connections", "/connections", "Connections"),
-          ("destinations", "/destinations", "Destinations"),
-          ("rules", "/rules", "Rules"),
-          ("templates", "/templates", "Templates"),
-          ("deliveries", "/deliveries", "Deliveries"),
-          ("audit", "/audit", "Audit"),
-          ("members", "/members", "Members"),
-          ("settings", "/settings", "Settings"),
-        ] %}
         {% for key, href, label in items %}
         {% if key != "settings" or is_admin %}
-        <li><a href="{{ href }}"{% if section == key %} aria-current="page" class="active"{% endif %}>{{ label }}</a></li>
+        <li><a href="{{ href }}"{% if section == key %} aria-current="page" class="active"{% endif %}>{{ mm.icon(key) }}<span>{{ label }}</span></a></li>
         {% endif %}
         {% endfor %}
       </ul>
+      {% endfor %}
     </nav>
     <div class="account">
+      <span class="avatar" aria-hidden="true">{{ (user.name or user.email or "?")[:1]|upper }}</span>
       <p class="account-name">{{ user.name }}<br><span class="muted small">{{ user.email }} · {{ role }}</span></p>
       <form method="post" action="/logout">
         <input type="hidden" name="_csrf" value="{{ csrf }}">
-        <button type="submit" class="btn btn-small">Sign out</button>
+        <button type="submit" class="btn btn-ghost btn-small" title="Sign out">{{ mm.icon("logout") }}<span>Sign out</span></button>
       </form>
+    </div>
     </div>
   </header>
   <main id="main" class="content">

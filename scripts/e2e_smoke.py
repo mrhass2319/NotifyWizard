@@ -495,7 +495,7 @@ def main():
         rows = [r for r in re.findall(r"<tr>(.*?)</tr>", html, re.S) if "<td" in r]
         sev_rows = [r for r in rows if EVENT_TITLE in r]
         check("/deliveries lists the Download delivery once, accepted",
-              st == 200 and len(sev_rows) == 1 and re.search(r'badge-good">accepted<', sev_rows[0]),
+              st == 200 and len(sev_rows) == 1 and re.search(r'badge-(?:ok|good)">accepted<', sev_rows[0]),
               f"{len(sev_rows)} matching of {len(rows)} rows")
 
         # -- destination "Send test" --

@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Newsletters{% endblock %}
+{% block content %}
+{% import "macros.html" as m %}
+<div class="page-header">
+  <h1>Newsletters</h1>
+  <p class="subtitle muted">Scheduled digests of what was added to your libraries, collected by your connectors and sent to your destinations.</p>
+  {% if can_operate %}<p class="actions"><a class="btn btn-primary" href="/newsletters/new">{{ m.icon("plus") }} New newsletter</a></p>{% endif %}
+</div>
+
+{% if newsletters %}
+<div class="card-grid">
+  {% for n in newsletters %}
+  <article class="card newsletter-card">
+    <div class="card-header">
+      <h2><a href="/newsletters/{{ n.id }}">{{ n.name }}</a></h2>
+      {{ m.badge("enabled" if n.enabled else "disabled") }}
+    </div>
+    <div class="card-body stack">
+      <p class="muted small">{{ n.title }}</p>
+      <p>{{ m.icon("clock") }} {{ n.schedule }}</p>
+      <p class="small">Next run: {% if n.next_run %}<strong>{{ n.next_run }}</strong>{% else %}<span class="muted">not scheduled</span>{% endif %}</p>
+      <p class="small">Last run:
+        {% if n.last_status %}
+        <a href="/newsletters/{{ n.id }}/runs/{{ n.last_key }}">{{ m.badge(n.last_level, n.last_status) }}</a> <span class="muted">{{ n.last_at|dt }}</span>
+        {% else %}<span class="muted">never</span>{% endif %}
+      </p>
+      {% if n.apps %}
+      <p class="chips">{% for a in n.apps %}<span class="chip">{{ m.app_icon(a.slug) }} {{ a.name }}</span>{% endfor %}</p>
+      {% endif %}
+      <p class="muted small">{{ n.destinations }} destination{{ "" if n.destinations == 1 else "s" }}</p>
+    </div>
+  </article>
+  {% endfor %}
+</div>
+{% else %}
+{{ m.empty("No newsletters yet", "Supported apps: " ~ supported_apps|join(", ") ~ "." ~ ("" if eligible else " Add one of these sources under Connections first."), "/newsletters/new" if can_operate else none, "Create a newsletter", "newsletters") }}
+{% endif %}
+{% endblock %}

@@ -253,7 +253,7 @@ async fn error_mapping_for_every_service() {
 
 #[tokio::test]
 async fn acs_contract_and_signature() {
-    use hmac::{Hmac, Mac};
+    use hmac::{Hmac, KeyInit as _, Mac};
     use sha2::{Digest, Sha256};
     let url = format!("acs://alerts@example.com/{ACS_KEY}/res.communication.azure.com/ops@example.com");
     let server = MockServer::start().await;

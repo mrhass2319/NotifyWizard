@@ -75,6 +75,13 @@ journalctl -u notifywizard-hub -u notifywizard-connector -n 200 --no-pager
 | New source not active | The connector refreshes every 30 s; wait or restart it |
 | Polling errors on the source page | Base URL must be reachable **from the connector**; check the API key; responses must be JSON |
 | Same event appears twice | Should not happen (dedup); if it does with webhook + polling, please report with app and event type |
+| Poll error `upstream unreachable` / `upstream returned status N` / `upstream authentication failed` / `upstream returned an unexpected response` | Since v0.2.0 the connector sanitizes errors before they reach the hub, so no URLs or secrets are shown. Check the base URL, credentials and that the API answers JSON. The connector log (`journalctl -u notifywizard-connector`) has the details. |
+| Poll error `invalid source configuration` | The source settings could not be applied on the connector (e.g. a bad base URL). Edit and save the source again. |
+| "Polling qBittorrent needs the WebUI username and password." | Enter the WebUI login under **Application login** on the source |
+| Health badge *unreachable* or *no report yet* | Health checks need polling enabled and run at most every 5 minutes; see [health checks](Connecting-Apps#health-checks) |
+| ntfy publish returns 401 | Missing or wrong ingest key, or **Accept ntfy publishes** is off for the source. Send the key as `Authorization: Bearer <key>` |
+| ntfy publish returns 400 `credentials in the URL are not accepted` | Don't use `?auth=`; use the `Authorization` header. See [ntfy-compatible Ingest](ntfy-Ingest) |
+| ntfy publish returns 400 `invalid topic` | Topics must be 1–64 characters of `A-Z a-z 0-9 _ -` |
 
 ## Destinations and delivery
 
@@ -88,7 +95,11 @@ journalctl -u notifywizard-hub -u notifywizard-connector -n 200 --no-pager
 | Delivery `dead` | 8 attempts failed; fix the cause, then **Replay** |
 | Deliveries delayed | Hourly send quota reached (default 500); raise it in **Settings** |
 | Resend statuses never update | Webhook endpoint `<public url>/webhooks/resend/<workspace_id>` must be reachable from the internet and use the correct signing secret |
-| No notifications at all | No rule matches: check filters, minimum severity, and that the destination is enabled |
+| No notifications at all | No rule matches: check filters, minimum severity, and that the destination is enabled. Use **Test rule** on the rule page to see which condition fails (quiet hours, keywords, throttle…) |
+| Newsletter run *skipped* | Nothing new in the period and **Skip sending when nothing new** is on |
+| Newsletter is missing a source | The connector didn't report within 15 minutes (offline, or the app was unreachable); see the run notes on the run page |
+| Newsletter has no posters | Only public `https` artwork is kept; LAN/`/MediaCover` URLs are dropped on purpose. The destination also needs **Allow remote images** |
+| Newsletter run *failed* with `Resend broadcast failed` | The audience destination must be a Resend destination with a valid API key, and the audience id must exist |
 
 ## Still stuck?
 

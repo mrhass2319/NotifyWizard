@@ -108,6 +108,8 @@ sudo systemctl restart notifywizard-hub notifywizard-connector
 > [!NOTE]
 > Re-running `install.sh` also refreshes the systemd units. Local changes belong in drop-ins (`systemctl edit`), which survive upgrades. Take a backup before upgrading.
 
+**0.1.x → 0.2.0:** no data migration and no new configuration keys. Upgrade the hub **and every connector**, because newsletters, health checks, the new apps and the ntfy ingest all run on the connector. Existing rules get order `0` and keep their name-based order. Details: [LINUX_INSTALL.md → Upgrading to 0.2.0](https://github.com/mrhass2319/NotifyWizard/blob/main/docs/LINUX_INSTALL.md#upgrading-to-020).
+
 ## Key rotation
 
 Rotate the hub key (the connector works the same way):

@@ -251,7 +251,8 @@ fn random_nonce() -> [u8; NONCE_LEN] {
 }
 
 fn hmac(key: &[u8], parts: &[&[u8]]) -> Result<[u8; 32]> {
-    let mut mac = <HmacSha256 as Mac>::new_from_slice(key).map_err(|_| StoreError::InvalidKey("hmac key".into()))?;
+    let mut mac =
+        <HmacSha256 as hmac::KeyInit>::new_from_slice(key).map_err(|_| StoreError::InvalidKey("hmac key".into()))?;
     for p in parts {
         mac.update(p);
     }

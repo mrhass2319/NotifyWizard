@@ -27,10 +27,18 @@ pub enum AppKind {
     Bazarr,
     Unpackerr,
     Recyclarr,
+    Qbittorrent,
+    /// Soulseek via the slskd daemon API.
+    Slskd,
+    /// JDownloader 2 via its local "Deprecated API" / My.JDownloader-compatible REST interface.
+    Jdownloader,
+    Questarr,
+    /// Any other application that speaks Apprise or ntfy.
+    Custom,
 }
 
 impl AppKind {
-    pub const ALL: [AppKind; 14] = [
+    pub const ALL: [AppKind; 19] = [
         AppKind::Sonarr,
         AppKind::Radarr,
         AppKind::Lidarr,
@@ -45,6 +53,11 @@ impl AppKind {
         AppKind::Bazarr,
         AppKind::Unpackerr,
         AppKind::Recyclarr,
+        AppKind::Qbittorrent,
+        AppKind::Slskd,
+        AppKind::Jdownloader,
+        AppKind::Questarr,
+        AppKind::Custom,
     ];
 
     pub fn slug(self) -> &'static str {
@@ -63,6 +76,11 @@ impl AppKind {
             AppKind::Bazarr => "bazarr",
             AppKind::Unpackerr => "unpackerr",
             AppKind::Recyclarr => "recyclarr",
+            AppKind::Qbittorrent => "qbittorrent",
+            AppKind::Slskd => "slskd",
+            AppKind::Jdownloader => "jdownloader",
+            AppKind::Questarr => "questarr",
+            AppKind::Custom => "custom",
         }
     }
 
@@ -86,6 +104,11 @@ impl AppKind {
             AppKind::Bazarr => "Bazarr",
             AppKind::Unpackerr => "Unpackerr",
             AppKind::Recyclarr => "Recyclarr",
+            AppKind::Qbittorrent => "qBittorrent",
+            AppKind::Slskd => "Soulseek (slskd)",
+            AppKind::Jdownloader => "JDownloader",
+            AppKind::Questarr => "Questarr",
+            AppKind::Custom => "Other app (Apprise / ntfy)",
         }
     }
 
@@ -99,6 +122,19 @@ impl AppKind {
                 | AppKind::Prowlarr
                 | AppKind::WhisparrV2
                 | AppKind::WhisparrEros
+        )
+    }
+
+    /// Apps that can feed a scheduled newsletter.
+    pub fn supports_newsletter(self) -> bool {
+        matches!(
+            self,
+            AppKind::Sonarr
+                | AppKind::Radarr
+                | AppKind::Lidarr
+                | AppKind::BookOrbit
+                | AppKind::Audiobookshelf
+                | AppKind::Shelfmark
         )
     }
 
@@ -180,12 +216,16 @@ pub enum EventKind {
     BackupCompleted,
     BackupFailed,
     FeedFailed,
+    /// A download client accepted a new item (torrent, transfer, package).
+    DownloadAdded,
+    /// A download client finished an item.
+    DownloadCompleted,
     /// Free-form notifications (e.g. received through the Apprise-compatible ingest).
     Generic,
 }
 
 impl EventKind {
-    pub const ALL: [EventKind; 39] = [
+    pub const ALL: [EventKind; 41] = [
         EventKind::Test,
         EventKind::Grab,
         EventKind::Imported,
@@ -224,6 +264,8 @@ impl EventKind {
         EventKind::BackupCompleted,
         EventKind::BackupFailed,
         EventKind::FeedFailed,
+        EventKind::DownloadAdded,
+        EventKind::DownloadCompleted,
         EventKind::Generic,
     ];
 
@@ -267,6 +309,7 @@ impl EventKind {
             | BookAdded
             | PodcastEpisodeDownloaded
             | BackupCompleted
+            | DownloadCompleted
             | IssueResolved => Severity::Success,
             ManualInteractionRequired
             | HealthIssue
@@ -290,7 +333,11 @@ pub enum Origin {
     Webhook,
     Poll,
     AppriseIngest,
+    /// Received through the ntfy-compatible publish endpoint.
+    NtfyIngest,
     Manual,
+    /// Produced by the newsletter scheduler.
+    Newsletter,
 }
 
 /// An application signal after adapter normalization.
@@ -333,6 +380,12 @@ pub struct SourceSecrets {
     pub webhook_password: Option<String>,
     /// High-entropy key for the Apprise-compatible ingest (`/notify/{key}`).
     pub ingest_key: Option<String>,
+    /// Username for apps that use login instead of API keys (qBittorrent, JDownloader).
+    #[serde(default)]
+    pub username: Option<String>,
+    /// Password for apps that use login instead of API keys (qBittorrent, JDownloader).
+    #[serde(default)]
+    pub password: Option<String>,
 }
 
 /// Source configuration as delivered from hub to connector.
@@ -352,6 +405,9 @@ pub struct SourceConfig {
     /// Accept invalid TLS (self-signed LAN apps). Off by default.
     #[serde(default)]
     pub tls_insecure: bool,
+    /// Accept ntfy-style publishes at `/ntfy/<topic>` authenticated with the ingest key.
+    #[serde(default)]
+    pub ntfy_ingest_enabled: bool,
     /// Base64 sealed-box ciphertext of `SourceSecrets` JSON.
     pub sealed_secrets: Option<String>,
     /// Monotonic config revision; bumps when anything changes.
@@ -362,6 +418,9 @@ pub struct SourceConfig {
 pub struct ConnectorConfig {
     pub connector_id: String,
     pub sources: Vec<SourceConfig>,
+    /// Pending newsletter collection jobs for this connector's sources.
+    #[serde(default)]
+    pub newsletter_jobs: Vec<NewsletterJob>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -369,6 +428,10 @@ pub struct Capabilities {
     pub webhook: bool,
     pub poll: bool,
     pub apprise_ingest: bool,
+    #[serde(default)]
+    pub ntfy_ingest: bool,
+    #[serde(default)]
+    pub newsletter: bool,
     pub events: Vec<EventKind>,
 }
 
@@ -383,6 +446,211 @@ pub struct SourceStatus {
     pub last_webhook_at: Option<DateTime<Utc>>,
     pub last_error: Option<String>,
     pub capabilities: Capabilities,
+    /// Health checks reported by the upstream app (e.g. Servarr `/api/v3/health`).
+    #[serde(default)]
+    pub health: Vec<HealthCheck>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum HealthLevel {
+    #[default]
+    Ok,
+    Notice,
+    Warning,
+    Error,
+}
+
+/// One health item reported by an upstream application.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct HealthCheck {
+    /// Check identifier, e.g. `IndexerStatusCheck` or `disk_space`.
+    pub source: String,
+    pub level: HealthLevel,
+    /// Human message, truncated to 300 chars by the adapter.
+    pub message: String,
+    /// Optional https link to upstream docs (no credentials).
+    pub wiki_url: Option<String>,
+}
+
+// ---- newsletters -----------------------------------------------------------
+
+/// Content categories a newsletter can include.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NewsletterSection {
+    /// Sonarr: series added to the library in the period.
+    NewSeries,
+    /// Sonarr: episodes imported in the period.
+    NewEpisodes,
+    /// Radarr: movies imported in the period.
+    NewMovies,
+    /// Lidarr: artists added.
+    NewArtists,
+    /// Lidarr: albums imported.
+    NewAlbums,
+    /// BookOrbit / Shelfmark / Audiobookshelf book libraries.
+    NewBooks,
+    /// Audiobookshelf audiobook libraries.
+    NewAudiobooks,
+    /// Audiobookshelf podcast episodes.
+    NewPodcastEpisodes,
+    /// Sonarr/Radarr/Lidarr calendar for the next period.
+    ComingSoon,
+    /// BookOrbit/Shelfmark requests completed in the period.
+    RequestsFulfilled,
+}
+
+impl NewsletterSection {
+    pub const ALL: [NewsletterSection; 10] = [
+        NewsletterSection::NewSeries,
+        NewsletterSection::NewEpisodes,
+        NewsletterSection::NewMovies,
+        NewsletterSection::NewArtists,
+        NewsletterSection::NewAlbums,
+        NewsletterSection::NewBooks,
+        NewsletterSection::NewAudiobooks,
+        NewsletterSection::NewPodcastEpisodes,
+        NewsletterSection::ComingSoon,
+        NewsletterSection::RequestsFulfilled,
+    ];
+
+    pub fn slug(self) -> String {
+        serde_json::to_value(self).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
+    }
+
+    pub fn from_slug(s: &str) -> Option<Self> {
+        serde_json::from_value(serde_json::Value::String(s.to_owned())).ok()
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            NewsletterSection::NewSeries => "New series",
+            NewsletterSection::NewEpisodes => "New episodes",
+            NewsletterSection::NewMovies => "New movies",
+            NewsletterSection::NewArtists => "New artists",
+            NewsletterSection::NewAlbums => "New albums",
+            NewsletterSection::NewBooks => "New books",
+            NewsletterSection::NewAudiobooks => "New audiobooks",
+            NewsletterSection::NewPodcastEpisodes => "New podcast episodes",
+            NewsletterSection::ComingSoon => "Coming soon",
+            NewsletterSection::RequestsFulfilled => "Requests fulfilled",
+        }
+    }
+
+    /// Sections an app can provide.
+    pub fn for_app(app: AppKind) -> &'static [NewsletterSection] {
+        use NewsletterSection::*;
+        match app {
+            AppKind::Sonarr => &[NewSeries, NewEpisodes, ComingSoon],
+            AppKind::Radarr => &[NewMovies, ComingSoon],
+            AppKind::Lidarr => &[NewArtists, NewAlbums, ComingSoon],
+            AppKind::BookOrbit => &[NewBooks, RequestsFulfilled],
+            AppKind::Audiobookshelf => &[NewBooks, NewAudiobooks, NewPodcastEpisodes],
+            AppKind::Shelfmark => &[NewBooks, RequestsFulfilled],
+            _ => &[],
+        }
+    }
+}
+
+/// Optional per-item details a newsletter can show (truncation-aware).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NewsletterDetail {
+    Poster,
+    Overview,
+    Genres,
+    Rating,
+    Year,
+    Runtime,
+    Network,
+    Quality,
+    Link,
+}
+
+impl NewsletterDetail {
+    pub const ALL: [NewsletterDetail; 9] = [
+        NewsletterDetail::Poster,
+        NewsletterDetail::Overview,
+        NewsletterDetail::Genres,
+        NewsletterDetail::Rating,
+        NewsletterDetail::Year,
+        NewsletterDetail::Runtime,
+        NewsletterDetail::Network,
+        NewsletterDetail::Quality,
+        NewsletterDetail::Link,
+    ];
+    pub fn slug(self) -> String {
+        serde_json::to_value(self).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
+    }
+    pub fn from_slug(s: &str) -> Option<Self> {
+        serde_json::from_value(serde_json::Value::String(s.to_owned())).ok()
+    }
+}
+
+/// A newsletter data-collection job the hub hands to a connector.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct NewsletterJob {
+    /// Unique per newsletter run, e.g. `<newsletter_id>:<period_key>`.
+    pub job_id: String,
+    pub source_id: String,
+    pub sections: Vec<NewsletterSection>,
+    pub details: Vec<NewsletterDetail>,
+    /// Collect items added/imported in `[since, until)`.
+    pub since: DateTime<Utc>,
+    pub until: DateTime<Utc>,
+    /// For `ComingSoon`: look ahead this many days from `until`.
+    pub lookahead_days: u32,
+    /// Max items per section (connector enforces <= 100).
+    pub max_items: u32,
+    /// Only include items whose genres/tags/library match one of these (case-insensitive). Empty = all.
+    #[serde(default)]
+    pub categories: Vec<String>,
+}
+
+/// One item of a newsletter section. Only safe, display-oriented data.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct NewsletterItem {
+    pub title: String,
+    /// e.g. "S02E03 · Who Is Alive?" or "Album · 12 tracks".
+    pub subtitle: Option<String>,
+    pub year: Option<i32>,
+    /// Truncated by the adapter (<= 400 chars).
+    pub overview: Option<String>,
+    #[serde(default)]
+    pub genres: Vec<String>,
+    /// 0-10 scale.
+    pub rating: Option<f32>,
+    pub runtime_minutes: Option<u32>,
+    pub network: Option<String>,
+    pub quality: Option<String>,
+    /// Public https artwork URL only (e.g. TMDB/TVDB/fanart remote URL); never the app's local mediacover path.
+    pub poster_url: Option<String>,
+    /// Public https link (IMDb/TMDB/TVDB/MusicBrainz/OpenLibrary); never the LAN app URL.
+    pub link: Option<String>,
+    /// When it was added/imported, or the air/release date for `ComingSoon`.
+    pub date: Option<DateTime<Utc>>,
+    /// Number of grouped child items (e.g. episodes for one series).
+    pub count: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct NewsletterSectionReport {
+    pub section: Option<NewsletterSection>,
+    pub items: Vec<NewsletterItem>,
+    /// Total matching items before `max_items` truncation.
+    pub total: u32,
+}
+
+/// Connector -> hub answer to a `NewsletterJob`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct NewsletterReport {
+    pub job_id: String,
+    pub source_id: String,
+    pub app: AppKind,
+    pub sections: Vec<NewsletterSectionReport>,
+    /// Sanitized error if collection failed (no URLs/keys).
+    pub error: Option<String>,
 }
 
 /// Opaque per-source polling checkpoint. Persisted by the connector.
@@ -409,6 +677,7 @@ pub mod protocol {
     pub const CONFIG_PATH: &str = "/connector/v1/config";
     pub const EVENTS_PATH: &str = "/connector/v1/events";
     pub const STATUS_PATH: &str = "/connector/v1/status";
+    pub const NEWSLETTER_PATH: &str = "/connector/v1/newsletter";
 
     #[derive(Debug, Clone, Serialize, Deserialize)]
     pub struct EnrollRequest {

@@ -2,7 +2,7 @@
 //! plus the common Apprise AWS credential URL layout.
 
 use chrono::{DateTime, Utc};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit as _, Mac};
 use secrecy::SecretString;
 use sha2::{Digest, Sha256};
 

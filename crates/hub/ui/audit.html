@@ -2,11 +2,13 @@
 {% block title %}Audit log{% endblock %}
 {% block content %}
 {% import "macros.html" as m %}
-<div class="page-head">
-  <h1>Audit log</h1>
-  <p class="muted">Sign-ins, configuration and secret changes, invitations and replays in this workspace.</p>
+<div class="page-header">
+  <div>
+    <h1>Audit log</h1>
+    <p class="subtitle">Sign-ins, configuration and secret changes, invitations and replays in this workspace.</p>
+  </div>
 </div>
-<form method="get" action="/audit" class="card form-row">
+<form method="get" action="/audit" class="card filter-bar">
   <div class="field"><label for="day">Day (UTC)</label>
     <select id="day" name="day">{% for d in days %}<option value="{{ d }}"{% if d == day %} selected{% endif %}>{{ d|day }}</option>{% endfor %}</select></div>
   <button type="submit" class="btn">Show</button>
@@ -17,12 +19,12 @@
   <thead><tr><th scope="col">Time</th><th scope="col">Actor</th><th scope="col">Action</th><th scope="col">Target</th><th scope="col">Detail</th></tr></thead>
   <tbody>
   {% for r in rows %}
-  <tr><td class="nowrap">{{ r.at|dt }}</td><td>{{ r.actor }}</td><td class="mono small">{{ r.action }}</td><td>{{ r.target }}</td><td class="small">{{ r.detail }}</td></tr>
+  <tr><td class="nowrap">{{ r.at|dt }}</td><td>{{ r.actor }}</td><td><span class="chip mono">{{ r.action }}</span></td><td>{{ r.target }}</td><td class="small">{{ r.detail }}</td></tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
 {% else %}
-{{ m.empty("No entries", "Nothing was recorded on this day.") }}
+{{ m.empty("No entries", "Nothing was recorded on this day.", none, none, "audit") }}
 {% endif %}
 {% endblock %}

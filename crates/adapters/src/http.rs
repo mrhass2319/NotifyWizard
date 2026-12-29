@@ -15,10 +15,17 @@ use crate::{AdapterError, SourceSpec};
 
 pub const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
-/// How the API key is presented to each app.
+/// Larger cap for library-wide listings used by newsletters (`/api/v3/series`, ...).
+pub const MAX_LIBRARY_BYTES: usize = 16 * 1024 * 1024;
+
+/// How credentials are presented to each app.
 enum AuthStyle {
     Header(&'static str),
     Bearer,
+    /// Optional HTTP Basic from `username`/`password` (e.g. JDownloader behind a proxy).
+    Basic,
+    /// Credentials are handled by the adapter itself (qBittorrent session cookie).
+    None,
 }
 
 fn auth_style(app: AppKind) -> AuthStyle {
@@ -26,6 +33,8 @@ fn auth_style(app: AppKind) -> AuthStyle {
         // Header names are case-insensitive: Bazarr's `X-API-KEY` is the same header.
         AppKind::Ombi => AuthStyle::Header("apikey"),
         AppKind::Audiobookshelf => AuthStyle::Bearer,
+        AppKind::Jdownloader => AuthStyle::Basic,
+        AppKind::Qbittorrent | AppKind::Custom => AuthStyle::None,
         _ => AuthStyle::Header("x-api-key"),
     }
 }
@@ -58,48 +67,115 @@ pub fn endpoint(base: &Url, path: &str, query: &[(&str, &str)]) -> Result<Url, A
     Ok(url)
 }
 
-/// GET a JSON document from the upstream described by `spec`.
-pub async fn get_json(client: &reqwest::Client, spec: &SourceSpec, url: Url) -> Result<Value, AdapterError> {
-    ensure_same_origin(&spec.base_url, &url)?;
-    let mut req = client.get(url).header(ACCEPT, "application/json");
-    if let Some(key) = &spec.api_key {
-        let (name, value) = match auth_style(spec.app) {
-            AuthStyle::Header(h) => (HeaderName::from_static(h), key.expose_secret().to_owned()),
-            AuthStyle::Bearer => (AUTHORIZATION, format!("Bearer {}", key.expose_secret())),
-        };
-        let mut hv = HeaderValue::from_str(&value)
-            .map_err(|_| AdapterError::Malformed("API key contains invalid characters".into()))?;
-        hv.set_sensitive(true);
-        req = req.header(name, hv);
+fn sensitive(value: &str) -> Result<HeaderValue, AdapterError> {
+    let mut hv = HeaderValue::from_str(value)
+        .map_err(|_| AdapterError::Malformed("credential contains invalid characters".into()))?;
+    hv.set_sensitive(true);
+    Ok(hv)
+}
+
+/// Attach the app's credentials to a request.
+fn authorize(spec: &SourceSpec, mut req: reqwest::RequestBuilder) -> Result<reqwest::RequestBuilder, AdapterError> {
+    match auth_style(spec.app) {
+        AuthStyle::Header(h) => {
+            if let Some(key) = &spec.api_key {
+                req = req.header(HeaderName::from_static(h), sensitive(key.expose_secret())?);
+            }
+        }
+        AuthStyle::Bearer => {
+            if let Some(key) = &spec.api_key {
+                req = req.header(AUTHORIZATION, sensitive(&format!("Bearer {}", key.expose_secret()))?);
+            }
+        }
+        AuthStyle::Basic => {
+            if let (Some(user), Some(pass)) = (&spec.username, &spec.password) {
+                use base64::Engine;
+                let raw = format!("{user}:{}", pass.expose_secret());
+                let enc = base64::engine::general_purpose::STANDARD.encode(raw.as_bytes());
+                req = req.header(AUTHORIZATION, sensitive(&format!("Basic {enc}"))?);
+            }
+        }
+        AuthStyle::None => {}
     }
+    Ok(req)
+}
+
+/// A bounded raw upstream response.
+pub(crate) struct Fetched {
+    pub status: u16,
+    pub headers: reqwest::header::HeaderMap,
+    pub body: Vec<u8>,
+}
+
+impl Fetched {
+    pub fn is_json(&self) -> bool {
+        self.headers
+            .get(CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .map(|ct| ct.to_ascii_lowercase().contains("json"))
+            .unwrap_or(false)
+    }
+
+    pub fn json(&self) -> Result<Value, AdapterError> {
+        serde_json::from_slice(&self.body).map_err(|e| AdapterError::Malformed(format!("invalid JSON: {e}")))
+    }
+
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+}
+
+/// Send a request to the upstream after the origin check, with the app's
+/// credentials, and read at most `max` bytes. Any HTTP status is returned.
+pub(crate) async fn fetch(
+    spec: &SourceSpec,
+    req: reqwest::RequestBuilder,
+    url: &Url,
+    max: usize,
+) -> Result<Fetched, AdapterError> {
+    ensure_same_origin(&spec.base_url, url)?;
+    let req = authorize(spec, req)?;
     let mut resp = req.send().await.map_err(|e| AdapterError::Unreachable(e.without_url().to_string()))?;
-    let status = resp.status();
-    if status.as_u16() == 401 || status.as_u16() == 403 {
-        return Err(AdapterError::Unauthorized);
-    }
-    if !status.is_success() {
-        return Err(AdapterError::Status(status.as_u16()));
-    }
-    let is_json = resp
-        .headers()
-        .get(CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .map(|ct| ct.to_ascii_lowercase().contains("json"))
-        .unwrap_or(false);
-    if !is_json {
-        return Err(AdapterError::Malformed("upstream did not return JSON".into()));
-    }
-    if resp.content_length().is_some_and(|n| n > MAX_RESPONSE_BYTES as u64) {
+    let status = resp.status().as_u16();
+    if resp.content_length().is_some_and(|n| n > max as u64) {
         return Err(AdapterError::Malformed("upstream response too large".into()));
     }
-    let mut buf = Vec::new();
+    let mut body = Vec::new();
     while let Some(chunk) = resp.chunk().await.map_err(|e| AdapterError::Unreachable(e.without_url().to_string()))? {
-        if buf.len() + chunk.len() > MAX_RESPONSE_BYTES {
+        if body.len() + chunk.len() > max {
             return Err(AdapterError::Malformed("upstream response too large".into()));
         }
-        buf.extend_from_slice(&chunk);
+        body.extend_from_slice(&chunk);
     }
-    serde_json::from_slice(&buf).map_err(|e| AdapterError::Malformed(format!("invalid JSON: {e}")))
+    Ok(Fetched { status, headers: resp.headers().clone(), body })
+}
+
+/// Map auth failures and non-2xx statuses to errors.
+pub(crate) fn check_status(f: Fetched) -> Result<Fetched, AdapterError> {
+    match f.status {
+        401 | 403 => Err(AdapterError::Unauthorized),
+        200..=299 => Ok(f),
+        other => Err(AdapterError::Status(other)),
+    }
+}
+
+async fn get_json_max(
+    client: &reqwest::Client,
+    spec: &SourceSpec,
+    url: Url,
+    max: usize,
+) -> Result<Value, AdapterError> {
+    let req = client.get(url.clone()).header(ACCEPT, "application/json");
+    let f = check_status(fetch(spec, req, &url, max).await?)?;
+    if !f.is_json() {
+        return Err(AdapterError::Malformed("upstream did not return JSON".into()));
+    }
+    f.json()
+}
+
+/// GET a JSON document from the upstream described by `spec`.
+pub async fn get_json(client: &reqwest::Client, spec: &SourceSpec, url: Url) -> Result<Value, AdapterError> {
+    get_json_max(client, spec, url, MAX_RESPONSE_BYTES).await
 }
 
 /// Convenience wrapper bound to one source.
@@ -113,6 +189,55 @@ impl Api<'_> {
         let url = endpoint(&self.spec.base_url, path, query)?;
         get_json(self.client, self.spec, url).await
     }
+
+    /// Like [`Api::get`] with the larger [`MAX_LIBRARY_BYTES`] cap.
+    pub async fn get_large(&self, path: &str, query: &[(&str, &str)]) -> Result<Value, AdapterError> {
+        let url = endpoint(&self.spec.base_url, path, query)?;
+        get_json_max(self.client, self.spec, url, MAX_LIBRARY_BYTES).await
+    }
+
+    /// GET with extra (sensitive) headers, returning the raw bounded response.
+    pub async fn get_raw(
+        &self,
+        path: &str,
+        query: &[(&str, &str)],
+        headers: &[(HeaderName, HeaderValue)],
+        max: usize,
+    ) -> Result<Fetched, AdapterError> {
+        let url = endpoint(&self.spec.base_url, path, query)?;
+        let mut req = self.client.get(url.clone()).header(ACCEPT, "application/json, text/plain");
+        for (k, v) in headers {
+            req = req.header(k.clone(), v.clone());
+        }
+        fetch(self.spec, req, &url, max).await
+    }
+
+    /// POST a body to a documented read-safe endpoint (login, query), returning the raw response.
+    pub async fn post_raw(
+        &self,
+        path: &str,
+        content_type: &'static str,
+        body: Vec<u8>,
+        headers: &[(HeaderName, HeaderValue)],
+        max: usize,
+    ) -> Result<Fetched, AdapterError> {
+        let url = endpoint(&self.spec.base_url, path, &[])?;
+        let mut req = self
+            .client
+            .post(url.clone())
+            .header(ACCEPT, "application/json, text/plain")
+            .header(CONTENT_TYPE, content_type)
+            .body(body);
+        for (k, v) in headers {
+            req = req.header(k.clone(), v.clone());
+        }
+        fetch(self.spec, req, &url, max).await
+    }
+}
+
+/// Header value marked sensitive (never printed by `Debug`).
+pub(crate) fn secret_header(value: &str) -> Result<HeaderValue, AdapterError> {
+    sensitive(value)
 }
 
 #[cfg(test)]

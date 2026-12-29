@@ -4,7 +4,7 @@ use adapters::{poll, AdapterError, SourceSpec};
 use secrecy::SecretString;
 use serde_json::{json, Value};
 use shared_types::{AppKind, EventKind, PollState};
-use wiremock::matchers::{header, method, path};
+use wiremock::matchers::{body_string_contains, header, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";
@@ -15,6 +15,8 @@ fn spec(server: &MockServer, app: AppKind) -> SourceSpec {
         app,
         base_url: url::Url::parse(&server.uri()).expect("url"),
         api_key: Some(SecretString::from(KEY.to_owned())),
+        username: None,
+        password: None,
     }
 }
 
@@ -258,4 +260,288 @@ async fn cross_host_urls_are_refused() {
     let evil = url::Url::parse("http://evil.example/steal").expect("url");
     assert!(adapters::http::get_json(&client(), &spec, evil).await.is_err());
     assert!(other.received_requests().await.expect("recording").is_empty(), "no request may reach another host");
+}
+
+// ---- download clients, Questarr, health, newsletter -------------------------
+
+fn kinds(events: &[shared_types::NormalizedEvent]) -> Vec<EventKind> {
+    events.iter().map(|e| e.kind).collect()
+}
+
+#[tokio::test]
+async fn qbittorrent_login_cookie_and_transitions() {
+    let server = MockServer::start().await;
+    let mut s = spec(&server, AppKind::Qbittorrent);
+    s.id = "qbit-login-test".into();
+    s.api_key = None;
+    s.username = Some("admin".into());
+    s.password = Some(SecretString::from("hunter2-secret".to_owned()));
+    Mock::given(method("POST"))
+        .and(path("/api/v2/auth/login"))
+        .and(body_string_contains("password=hunter2-secret"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("set-cookie", "SID=abc123; HttpOnly; path=/")
+                .set_body_string("Ok."),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v2/app/version"))
+        .and(header("cookie", "SID=abc123"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("v5.0.4"))
+        .mount(&server)
+        .await;
+    let torrents = |state: &str, progress: f64| {
+        json!([{"hash": "ABCDEF0123", "name": "Ubuntu 24.04", "state": state, "progress": progress, "size": 6_000_000_000i64,
+                "category": "linux", "save_path": "/data/secret"}])
+    };
+    let mount = |body: Value| {
+        Mock::given(method("GET"))
+            .and(path("/api/v2/torrents/info"))
+            .and(header("cookie", "SID=abc123"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+    };
+    mount(json!([])).up_to_n_times(1).mount(&server).await;
+    let mut state = PollState::default();
+    let r = poll(&client(), &s, &mut state).await.expect("prime");
+    assert!(r.events.is_empty());
+    assert_eq!(r.status.app_version.as_deref(), Some("v5.0.4"));
+
+    mount(torrents("downloading", 0.5)).up_to_n_times(1).mount(&server).await;
+    let r = poll(&client(), &s, &mut state).await.expect("added");
+    assert_eq!(kinds(&r.events), vec![EventKind::DownloadAdded]);
+
+    mount(torrents("stalledUP", 1.0)).mount(&server).await;
+    let r = poll(&client(), &s, &mut state).await.expect("completed");
+    assert_eq!(kinds(&r.events), vec![EventKind::DownloadCompleted]);
+    assert_eq!(r.events[0].title, "Ubuntu 24.04");
+    let text = serde_json::to_string(&r.events).expect("json");
+    assert!(!text.contains("/data/secret"));
+
+    let reqs = server.received_requests().await.expect("recording");
+    let logins = reqs.iter().filter(|r| r.url.path() == "/api/v2/auth/login").count();
+    assert_eq!(logins, 1, "session cookie is reused");
+    for r in &reqs {
+        assert!(!r.url.as_str().contains("hunter2"), "password leaked into URL");
+        if r.url.path() != "/api/v2/auth/login" {
+            assert_eq!(r.method.as_str(), "GET");
+        }
+    }
+    assert!(!serde_json::to_string(&state).expect("json").contains("abc123"), "cookie never persisted");
+}
+
+#[tokio::test]
+async fn qbittorrent_failed_login_is_unauthorized() {
+    let server = MockServer::start().await;
+    let mut s = spec(&server, AppKind::Qbittorrent);
+    s.id = "qbit-fail-test".into();
+    s.username = Some("admin".into());
+    s.password = Some(SecretString::from("wrong".to_owned()));
+    Mock::given(method("POST"))
+        .and(path("/api/v2/auth/login"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("Fails."))
+        .mount(&server)
+        .await;
+    let err = poll(&client(), &s, &mut PollState::default()).await.err();
+    assert!(matches!(err, Some(AdapterError::Unauthorized)));
+}
+
+#[tokio::test]
+async fn slskd_completed_and_failed_transfers() {
+    let server = MockServer::start().await;
+    let s = spec(&server, AppKind::Slskd);
+    let h = ("x-api-key", KEY);
+    get(&server, "/api/v0/application", h, json!({"version": {"full": "0.21.4", "isUpdateAvailable": false}})).await;
+    let transfers = |a: &str, b: &str| {
+        json!([{"username": "peer-user", "directories": [
+            {"directory": "Music\\Artist\\Album (2020)", "files": [
+                {"filename": "Music\\Artist\\Album (2020)\\01.flac", "state": a, "size": 1000},
+                {"filename": "Music\\Artist\\Album (2020)\\02.flac", "state": "Completed, Succeeded", "size": 1000}]},
+            {"directory": "Other\\Broken", "files": [{"filename": "Other\\Broken\\x.mp3", "state": b, "size": 5}]}
+        ]}])
+    };
+    let mount = |body: Value| {
+        Mock::given(method("GET"))
+            .and(path("/api/v0/transfers/downloads"))
+            .and(header("x-api-key", KEY))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+    };
+    mount(transfers("InProgress", "Queued, Remotely")).up_to_n_times(1).mount(&server).await;
+    let mut state = PollState::default();
+    let r = poll(&client(), &s, &mut state).await.expect("prime");
+    assert_eq!(r.status.app_version.as_deref(), Some("0.21.4"));
+    mount(transfers("Completed, Succeeded", "Completed, Errored")).mount(&server).await;
+    let r = poll(&client(), &s, &mut state).await.expect("poll");
+    let mut k = kinds(&r.events);
+    k.sort_by_key(|k| format!("{k:?}"));
+    assert_eq!(k, vec![EventKind::DownloadCompleted, EventKind::DownloadFailed]);
+    assert!(r.events.iter().any(|e| e.title == "Album (2020)"));
+    assert!(!serde_json::to_string(&r.events).expect("json").contains("peer-user"), "usernames are never emitted");
+    assert_key_only_in_headers(&server).await;
+}
+
+#[tokio::test]
+async fn jdownloader_packages_with_basic_auth() {
+    let server = MockServer::start().await;
+    let mut s = spec(&server, AppKind::Jdownloader);
+    s.api_key = None;
+    s.username = Some("jd".into());
+    s.password = Some(SecretString::from("pw".to_owned()));
+    // base64("jd:pw")
+    let auth = ("authorization", "Basic amQ6cHc=");
+    get(&server, "/jd/version", auth, json!({"data": 48632})).await;
+    let mount = |body: Value| {
+        Mock::given(method("POST"))
+            .and(path("/downloadsV2/queryPackages"))
+            .and(header(auth.0, auth.1))
+            .and(body_string_contains("\"saveTo\":false"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+    };
+    mount(json!({"data": [{"uuid": 17, "name": "Linux ISOs", "finished": false, "bytesTotal": 10, "bytesLoaded": 3}]}))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    let mut state = PollState::default();
+    let r = poll(&client(), &s, &mut state).await.expect("prime");
+    assert_eq!(r.status.app_version.as_deref(), Some("48632"));
+    mount(json!([
+        {"uuid": 17, "name": "Linux ISOs", "finished": true, "bytesTotal": 10, "bytesLoaded": 10, "status": "Finished"},
+        {"uuid": 18, "name": "Gone", "finished": false, "status": "File not found"}
+    ]))
+    .mount(&server)
+    .await;
+    let r = poll(&client(), &s, &mut state).await.expect("poll");
+    let k = kinds(&r.events);
+    assert!(k.contains(&EventKind::DownloadCompleted) && k.contains(&EventKind::DownloadFailed), "{k:?}");
+}
+
+#[tokio::test]
+async fn questarr_library_transitions() {
+    let server = MockServer::start().await;
+    let s = spec(&server, AppKind::Questarr);
+    let h = ("x-api-key", KEY);
+    get(&server, "/api/integration/ping", h, json!({"service": "questarr", "version": "1.4.0", "apiVersion": 1})).await;
+    let lib = |status: &str| {
+        json!({"games": [
+            {"id": "g1", "title": "Hades II", "status": status, "coverUrl": "https://images.igdb.com/x.jpg", "genres": ["Roguelike"]},
+        ], "count": 1})
+    };
+    let mount = |body: Value| {
+        Mock::given(method("GET"))
+            .and(path("/api/integration/library"))
+            .and(header("x-api-key", KEY))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+    };
+    mount(json!({"games": [], "count": 0})).up_to_n_times(1).mount(&server).await;
+    let mut state = PollState::default();
+    poll(&client(), &s, &mut state).await.expect("prime");
+    mount(lib("downloading")).up_to_n_times(1).mount(&server).await;
+    let r = poll(&client(), &s, &mut state).await.expect("added");
+    assert_eq!(kinds(&r.events), vec![EventKind::MediaAdded]);
+    mount(lib("owned")).mount(&server).await;
+    let r = poll(&client(), &s, &mut state).await.expect("imported");
+    assert_eq!(kinds(&r.events), vec![EventKind::Imported]);
+    assert_eq!(r.status.app_version.as_deref(), Some("1.4.0"));
+    assert_key_only_in_headers(&server).await;
+}
+
+#[tokio::test]
+async fn health_checks_are_mapped() {
+    let server = MockServer::start().await;
+    let h = ("x-api-key", KEY);
+    get(&server, "/api/v3/system/status", h, json!({"version": "4.0.0"})).await;
+    get(
+        &server,
+        "/api/v3/health",
+        h,
+        json!([{"source": "IndexerStatusCheck", "type": "warning", "message": "x".repeat(500),
+                "wikiUrl": "http://wiki.servarr.com/x"}]),
+    )
+    .await;
+    let checks = adapters::health(&client(), &spec(&server, AppKind::Sonarr)).await.expect("health");
+    assert_eq!(checks.len(), 1);
+    assert_eq!(checks[0].level, shared_types::HealthLevel::Warning);
+    assert!(checks[0].message.chars().count() <= 300);
+    assert_eq!(checks[0].wiki_url, None, "non-https wiki links are dropped");
+
+    let server = MockServer::start().await;
+    let mut s = spec(&server, AppKind::Qbittorrent);
+    s.id = "qbit-health".into();
+    get(&server, "/api/v2/transfer/info", ("x-api-key", KEY), json!({"connection_status": "firewalled"})).await;
+    Mock::given(method("GET"))
+        .and(path("/api/v2/sync/maindata"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"server_state": {"free_space_on_disk": 512}})))
+        .mount(&server)
+        .await;
+    // qBittorrent does not use API keys; the mock above must not match.
+    let checks = adapters::health(&client(), &s).await;
+    assert!(checks.is_err(), "x-api-key header must not be sent to qBittorrent");
+    server.reset().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v2/transfer/info"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"connection_status": "firewalled"})))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v2/sync/maindata"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"server_state": {"free_space_on_disk": 512}})))
+        .mount(&server)
+        .await;
+    let checks = adapters::health(&client(), &s).await.expect("health");
+    let levels: Vec<_> = checks.iter().map(|c| c.level).collect();
+    assert_eq!(levels, vec![shared_types::HealthLevel::Warning, shared_types::HealthLevel::Error]);
+}
+
+#[tokio::test]
+async fn sonarr_newsletter_end_to_end() {
+    let server = MockServer::start().await;
+    let h = ("x-api-key", KEY);
+    let fixture: Value =
+        serde_json::from_str(include_str!("fixtures/newsletter_sonarr_history.json")).expect("fixture");
+    Mock::given(method("GET"))
+        .and(path("/api/v3/history/since"))
+        .and(query_param("eventType", "downloadFolderImported"))
+        .and(query_param("date", "2025-03-01T00:00:00Z"))
+        .and(header(h.0, h.1))
+        .respond_with(ResponseTemplate::new(200).set_body_json(fixture))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v3/calendar"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&server)
+        .await;
+    let job = shared_types::NewsletterJob {
+        job_id: "n1".into(),
+        source_id: "src1".into(),
+        sections: vec![shared_types::NewsletterSection::NewEpisodes, shared_types::NewsletterSection::ComingSoon],
+        details: shared_types::NewsletterDetail::ALL.to_vec(),
+        since: "2025-03-01T00:00:00Z".parse().expect("date"),
+        until: "2025-03-08T00:00:00Z".parse().expect("date"),
+        lookahead_days: 7,
+        max_items: 10,
+        categories: vec![],
+    };
+    let sections = adapters::newsletter(&client(), &spec(&server, AppKind::Sonarr), &job).await.expect("newsletter");
+    assert_eq!(sections.len(), 2);
+    assert_eq!(sections[0].total, 2);
+    assert!(sections[1].items.is_empty(), "failed section is reported empty");
+    let text = serde_json::to_string(&sections).expect("json");
+    assert!(!text.contains(&server.uri()) && !text.contains("MediaCover"));
+    assert_key_only_in_headers(&server).await;
+
+    let err = adapters::newsletter(&client(), &spec(&server, AppKind::Bazarr), &job).await.err();
+    assert!(matches!(err, Some(AdapterError::Unsupported(_))));
+}
+
+#[test]
+fn new_app_capabilities() {
+    let custom = adapters::capabilities(AppKind::Custom);
+    assert!(!custom.poll && !custom.webhook && custom.apprise_ingest && custom.ntfy_ingest);
+    assert_eq!(custom.events, vec![EventKind::Generic]);
+    let qbit = adapters::capabilities(AppKind::Qbittorrent);
+    assert!(qbit.poll && qbit.ntfy_ingest && !qbit.apprise_ingest);
+    assert!(qbit.events.contains(&EventKind::QueueStalled));
+    assert!(adapters::capabilities(AppKind::Questarr).events.contains(&EventKind::Imported));
 }

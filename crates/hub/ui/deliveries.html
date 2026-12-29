@@ -2,16 +2,18 @@
 {% block title %}Deliveries{% endblock %}
 {% block content %}
 {% import "macros.html" as m %}
-<div class="page-head">
-  <h1>Deliveries</h1>
-  <p class="muted">Every notification attempt, per destination. Failed, dead and unknown deliveries can be replayed from their detail page.</p>
+<div class="page-header">
+  <div>
+    <h1>Deliveries</h1>
+    <p class="subtitle">Every notification attempt, per destination. Failed, dead and unknown deliveries can be replayed from their detail page.</p>
+  </div>
 </div>
-<form method="get" action="/deliveries" class="card form-row">
+<form method="get" action="/deliveries" class="card filter-bar">
   <div class="field"><label for="day">Day (UTC)</label>
     <select id="day" name="day">{% for d in days %}<option value="{{ d }}"{% if d == day %} selected{% endif %}>{{ d|day }}</option>{% endfor %}</select></div>
   <div class="field"><label for="status">Status</label>
     <select id="status" name="status"><option value="">All</option>{% for s in statuses %}<option value="{{ s }}"{% if s == status %} selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
-  <button type="submit" class="btn">Filter</button>
+  <button type="submit" class="btn">{{ m.icon("search") }}Filter</button>
 </form>
 {% if rows %}
 <div class="table-wrap card">
@@ -33,6 +35,6 @@
 </div>
 {% if truncated %}<p class="muted small">Showing the newest 500 of {{ total }}.</p>{% endif %}
 {% else %}
-{{ m.empty("No deliveries", "Nothing matches this day and status.") }}
+{{ m.empty("No deliveries", "Nothing matches this day and status.", none, none, "deliveries") }}
 {% endif %}
 {% endblock %}

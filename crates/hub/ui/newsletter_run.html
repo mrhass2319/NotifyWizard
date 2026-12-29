@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}{{ n.name }} · {{ key }}{% endblock %}
+{% block content %}
+{% import "macros.html" as m %}
+<div class="page-header">
+  {{ m.back("/newsletters/" ~ n.id, n.name) }}
+  <h1>Run {{ key }} {{ m.badge(run.level, run.status) }}</h1>
+  <p class="subtitle muted">Covers {{ since|dt }} – {{ until|dt }}{% if run.manual %} · started manually{% endif %}</p>
+</div>
+{% if run.error %}<div class="flash flash-error" role="alert">{{ run.error }}</div>{% endif %}
+
+<div class="card-grid">
+  <div class="card stat"><span class="stat-value">{{ run.items }}</span><span class="stat-label">items</span></div>
+  <div class="card stat"><span class="stat-value">{{ run.reported }}/{{ run.sources }}</span><span class="stat-label">sources reported</span></div>
+  <div class="card stat"><span class="stat-value">{{ run.sent_at|dt if run.sent_at else "—" }}</span><span class="stat-label">sent</span></div>
+</div>
+
+<section class="card">
+  <div class="card-header"><h2>Sources</h2></div>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Items</th><th scope="col">Reported</th><th scope="col">Error</th></tr></thead>
+    <tbody>
+    {% for s in sources %}
+    <tr>
+      <td>{{ m.app_icon(s.slug) }} {{ s.name }} <span class="muted small">{{ s.app }}</span></td>
+      <td>{{ m.badge(s.state, s.label) }}</td>
+      <td>{{ s.items }}</td>
+      <td class="small">{{ s.reported_at|dt if s.reported_at else "—" }}</td>
+      <td class="small">{{ s.error or "" }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5" class="muted">No sources were included.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+
+{% if deliveries or broadcast_id or notes %}
+<section class="card stack">
+  <div class="card-header"><h2>Delivery</h2></div>
+  {% if deliveries %}
+  <ul>{% for d in deliveries %}<li>{{ d.name }} — <a href="/deliveries/{{ d.day }}/{{ d.id }}" class="mono small">{{ d.id }}</a></li>{% endfor %}</ul>
+  {% endif %}
+  {% if broadcast_id %}<p>Resend broadcast: <span class="mono">{{ broadcast_id }}</span></p>{% endif %}
+  {% if notes %}<ul class="muted small">{% for x in notes %}<li>{{ x }}</li>{% endfor %}</ul>{% endif %}
+</section>
+{% endif %}
+
+{% if has_render %}
+<section class="card stack">
+  <div class="card-header"><h2>Rendered newsletter</h2></div>
+  <p><strong>Subject:</strong> {{ subject }}</p>
+  <iframe class="preview-frame" sandbox title="Rendered newsletter" src="/newsletters/{{ n.id }}/runs/{{ key }}/preview"></iframe>
+  <details><summary>Text / Markdown version</summary><pre class="code-block">{{ text }}</pre></details>
+</section>
+{% endif %}
+{% endblock %}

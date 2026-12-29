@@ -56,7 +56,8 @@ fn template_cannot_bypass_escaping_or_inject_scripts() {
         ("<form action=\"https://evil.example\"><input name=a></form>", "<form"),
         ("<svg onload=alert(1)><circle/></svg>", "svg"),
         ("<p onclick=\"x()\">a</p>", "onclick"),
-        ("<style>body{background:url(x)}</style>", "<style"),
+        // The trusted layout has its own `<style>`; the user's must be dropped.
+        ("<style>body{background:url(x)}</style>", "url(x)"),
     ] {
         let html = render(&set(src), &e, &ctx()).unwrap().html.unwrap();
         assert!(!html.contains(bad), "{src} -> {html}");
@@ -286,4 +287,197 @@ fn every_builtin_renders_for_every_app_and_kind() {
         let out = render(&t.set, &e, &ctx()).unwrap();
         assert!(!out.text.contains("None") && !out.text.contains("undefined"), "{}: {}", t.key, out.text);
     }
+}
+
+#[test]
+fn every_app_has_a_brand_and_icon() {
+    let hex = |s: &str| s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit());
+    for app in AppKind::ALL {
+        let b = brand(app);
+        assert!(hex(b.color) && hex(b.on_color), "{app:?}");
+        assert!(!b.monogram.is_empty() && b.monogram.chars().count() <= 2, "{app:?}");
+        assert_eq!(b.icon_path, format!("/static/icons/{}.svg", app.slug()));
+        assert!(ICON_SLUGS.contains(&app.slug()), "{app:?}");
+        assert!(b.icon_url.is_empty() || b.icon_url.starts_with("https://cdn.jsdelivr.net/"), "{app:?}");
+    }
+    assert_eq!(brand(AppKind::Radarr).color, "#ffc230");
+}
+
+#[test]
+fn icon_files_exist_and_are_safe() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../hub/ui/icons");
+    for slug in ICON_SLUGS {
+        let svg = std::fs::read_to_string(dir.join(format!("{slug}.svg"))).unwrap();
+        assert!(svg.len() < 64 * 1024, "{slug}");
+        assert!(svg.trim_start().starts_with("<svg"), "{slug}");
+        let lower = svg.to_ascii_lowercase();
+        for bad in ["<script", "foreignobject", "javascript:", "href=\"http", "<style", "<image", "@import"] {
+            assert!(!lower.contains(bad), "{slug}: {bad}");
+        }
+        for tag in tags(&lower) {
+            assert!(tag.split_whitespace().all(|a| !a.starts_with("on")), "{slug}: {tag}");
+        }
+    }
+}
+
+#[test]
+fn class_allowlist_and_new_css() {
+    let s =
+        sanitize_html("<div class=\"nw-muted evil nw-col\" style=\"white-space:nowrap;position:fixed\">a</div>", false);
+    assert!(s.contains("class=\"nw-muted nw-col\""), "{s}");
+    assert!(s.contains("white-space:nowrap") && !s.contains("position"), "{s}");
+    let s = sanitize_html("<p class=\"x y\">a</p>", false);
+    assert_eq!(s, "<p>a</p>");
+}
+
+#[test]
+fn layout_is_modern_and_safe() {
+    let mut e = sample_event(AppKind::Radarr, EventKind::Imported);
+    let tpl = builtin_for(AppKind::Radarr, EventKind::Imported);
+    let html = render(&tpl.set, &e, &ctx()).unwrap().html.unwrap();
+    assert!(html.contains("<meta name=\"color-scheme\" content=\"light dark\">"));
+    assert!(html.contains("prefers-color-scheme: dark"));
+    assert!(html.contains("#ffc230"), "brand accent");
+    assert!(html.contains("href=\"https://radarr.example.com/movie/693134\""), "https CTA");
+    assert!(!html.contains("<img"), "no icon without remote images");
+    let c = RenderContext { allow_remote_images: true, ..ctx() };
+    let html = render(&tpl.set, &e, &c).unwrap().html.unwrap();
+    assert!(html.contains("<img src=\"https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/png/radarr.png\""));
+    // Non-https app URLs never become a CTA button.
+    e.fields.insert("app_url".into(), serde_json::json!("http://192.168.1.2:7878/"));
+    let html = render(&tpl.set, &e, &ctx()).unwrap().html.unwrap();
+    assert!(!html.contains("class=\"nw-btn\""), "{html}");
+}
+
+#[test]
+fn new_app_templates_exist() {
+    let keys: std::collections::HashSet<String> = builtin_catalog().into_iter().map(|t| t.key).collect();
+    for key in [
+        "qbittorrent.download_completed",
+        "qbittorrent.queue_stalled",
+        "slskd.download_failed",
+        "jdownloader.health_issue",
+        "questarr.grab",
+        "questarr.download_completed",
+        "generic.download_added",
+        "generic.download_completed",
+    ] {
+        assert!(keys.contains(key), "{key}");
+    }
+    let e = sample_event(AppKind::Qbittorrent, EventKind::DownloadCompleted);
+    let out = render(&builtin_for(e.app, e.kind).set, &e, &ctx()).unwrap();
+    assert!(out.subject.starts_with("[qBittorrent] Torrent completed: Dune.Part.Two"), "{}", out.subject);
+    assert!(out.text.contains("Ratio: 1.24"), "{}", out.text);
+}
+
+#[test]
+fn style_presets_render() {
+    let presets = style_presets();
+    let keys: Vec<&str> = presets.iter().map(|p| p.key.as_str()).collect();
+    assert_eq!(keys, ["preset.card", "preset.minimal", "preset.compact", "preset.plain_text"]);
+    let e = sample_event(AppKind::Sonarr, EventKind::Grab);
+    for p in &presets {
+        let out = render(&p.set, &e, &ctx()).unwrap_or_else(|err| panic!("{}: {err}", p.key));
+        assert!(out.text.contains("Severance"), "{}", p.key);
+        assert!(!out.html.unwrap().contains("{{"));
+    }
+}
+
+#[test]
+fn date_filter() {
+    let t = TemplateSet {
+        subject: "s".into(),
+        text: "{{ '2025-03-09T23:30:00-02:00'|date }}|{{ 'x'|date }}".into(),
+        ..Default::default()
+    };
+    assert_eq!(render(&t, &event_with_title("x"), &ctx()).unwrap().text, "11 Mar 2025|x".replace("11", "10"));
+}
+
+fn nl_ctx(images: bool) -> RenderContext {
+    RenderContext { allow_remote_images: images, ..ctx() }
+}
+
+#[test]
+fn newsletter_builtins_render_sample() {
+    let builtins = newsletter_builtins();
+    let keys: Vec<&str> = builtins.iter().map(|b| b.key.as_str()).collect();
+    assert_eq!(keys, ["newsletter.modern", "newsletter.compact", "newsletter.magazine", "newsletter.plain"]);
+    let n = sample_newsletter();
+    assert!(n.sections.len() >= 5);
+    for b in &builtins {
+        validate(&b.set).unwrap();
+        for images in [false, true] {
+            let out = render_newsletter(&b.set, &n, &nl_ctx(images)).unwrap_or_else(|e| panic!("{}: {e}", b.key));
+            let html = out.html.unwrap();
+            let md = out.markdown.unwrap();
+            assert!(out.subject.starts_with("What's new on the server · Week of"), "{}", out.subject);
+            for part in [&out.text, &md, &html] {
+                assert!(!part.contains("{{") && !part.contains("{%"), "{}", b.key);
+                for title in ["Severance", "Dune: Part Two", "The Way of Kings", "Piranesi", "Brat"] {
+                    assert!(part.contains(title), "{} missing {title}", b.key);
+                }
+            }
+            assert!(out.text.contains("…and 4 more"), "{}: {}", b.key, out.text);
+            assert!(html.contains("…and 4 more"));
+            assert!(html.contains("#35c5f4") && html.contains("#ffc230"), "{}: {html}", b.key);
+            assert!(html.contains("prefers-color-scheme: dark"));
+            assert!(html.contains("href=\"https://notify.example.com/unsubscribe/sample\""));
+            // The plain style is text-first and never shows images.
+            assert_eq!(html.contains("<img"), images && b.key != "newsletter.plain", "{}", b.key);
+            if images && !["newsletter.compact", "newsletter.plain"].contains(&b.key.as_str()) {
+                assert!(html.contains("covers.openlibrary.org"), "{}", b.key);
+            }
+            if b.key == "newsletter.compact" {
+                assert!(!html.contains("covers.openlibrary.org"));
+            }
+        }
+    }
+}
+
+#[test]
+fn newsletter_respects_details_and_sanitizes_items() {
+    let set = newsletter_builtins().remove(0).set;
+    let mut n = sample_newsletter();
+    n.details = vec!["year".into()];
+    let item = &mut n.sections[0].items[0];
+    item.title = "<script>alert(1)</script>".into();
+    item.link = Some("javascript:alert(1)".into());
+    item.poster_url = Some("http://insecure.example/p.jpg".into());
+    item.overview = Some("o".repeat(5000));
+    let out = render_newsletter(&set, &n, &nl_ctx(true)).unwrap();
+    let html = out.html.unwrap();
+    assert!(!html.contains("<script") && html.contains("&lt;script&gt;"));
+    assert!(!html.contains("javascript:") && !html.contains("insecure.example"));
+    assert!(!html.contains("<img src=\"https://image.tmdb"), "posters not requested");
+    assert!(!html.contains("Mark leads a team") && !out.text.contains("Mark leads a team"), "overview not requested");
+    assert!(!html.contains("themoviedb.org"), "links not requested");
+    assert!(html.contains("(2024)"), "year requested");
+    // Overviews are capped even when requested.
+    n.details.push("overview".into());
+    let out = render_newsletter(&set, &n, &nl_ctx(false)).unwrap();
+    assert!(!out.text.contains(&"o".repeat(401)));
+}
+
+#[test]
+fn newsletter_huge_input_is_bounded() {
+    let mut n = sample_newsletter();
+    let proto = n.sections[0].clone();
+    let mut big = proto.items[0].clone();
+    big.overview = Some("word ".repeat(200));
+    big.title = "T".repeat(1000);
+    n.sections =
+        (0..40).map(|_| NewsletterSectionView { items: vec![big.clone(); 200], total: 500, ..proto.clone() }).collect();
+    let start = Instant::now();
+    for b in newsletter_builtins() {
+        let out = render_newsletter(&b.set, &n, &nl_ctx(true)).unwrap_or_else(|e| panic!("{}: {e}", b.key));
+        let html = out.html.unwrap();
+        assert!(html.len() <= MAX_NEWSLETTER_OUTPUT_LEN, "{}", b.key);
+        assert!(!html.contains(&"T".repeat(201)));
+        assert!(html.contains("more"));
+    }
+    assert!(start.elapsed() < Duration::from_secs(20));
+    // Empty newsletter still renders.
+    let empty = NewsletterContext { title: "Empty".into(), ..Default::default() };
+    let out = render_newsletter(&newsletter_builtins()[0].set, &empty, &ctx()).unwrap();
+    assert!(out.text.contains("Nothing new"));
 }

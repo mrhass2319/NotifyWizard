@@ -32,13 +32,13 @@ The release archive is `notifywizard-<version>-linux-<arch>.tar.gz`. It contains
 
 ```bash
 # from your workstation
-scp dist/notifywizard-0.1.1-linux-x86_64.tar.gz dist/SHA256SUMS user@server:/tmp/
+scp dist/notifywizard-0.2.0-linux-x86_64.tar.gz dist/SHA256SUMS user@server:/tmp/
 
 # on the server
 cd /tmp
 sha256sum -c --ignore-missing SHA256SUMS        # must print: OK
-tar xzf notifywizard-0.1.1-linux-x86_64.tar.gz
-cd notifywizard-0.1.1-linux-x86_64
+tar xzf notifywizard-0.2.0-linux-x86_64.tar.gz
+cd notifywizard-0.2.0-linux-x86_64
 ./notifywizard-linux-x86_64 version               # sanity check
 ```
 
@@ -276,6 +276,17 @@ sudo ufw allow from 192.168.1.0/24 to any port 8090 proto tcp
 | Key rotation | 1) `notifywizard genkey hub2`; 2) put it **first** in `hub.keys` with the old key after it on the same line, comma-separated: `hub2:…,hub1:…`; 3) `systemctl stop notifywizard-hub`; 4) `sudo NOTIFYWIZARD_MASTER_KEYS_FILE=/etc/notifywizard/hub.keys notifywizard rekey /var/lib/notifywizard/hub`; 5) remove `hub1` from the file; 6) start the service. The connector works the same way, using the store dir `/var/lib/notifywizard/connector/store`. |
 | Revoke a connector | **Connections → Revoke**. Then enroll it again with a new token, wiping `/var/lib/notifywizard/connector` first. |
 | Uninstall | `sudo ./install.sh --uninstall` (keeps config and data); then `sudo rm -rf /etc/notifywizard /var/lib/notifywizard && sudo userdel notifywizard` |
+
+### Upgrading to 0.2.0
+
+1. Download and verify the 0.2.0 tarball (§2), then replace the binary on **every** host: `sudo install -m 0755 notifywizard-linux-$(uname -m) /usr/local/bin/notifywizard`, or re-run `sudo ./install.sh` from the new tarball (with `--hub` / `--connector` as in the original install). It never overwrites keys or configs.
+2. Restart both roles: `sudo systemctl restart notifywizard-hub notifywizard-connector`.
+3. Check `notifywizard version` and the logs.
+
+- **No data migration.** The 0.2.0 fields (rule order, keywords, quiet hours, throttle, app login, ntfy ingest, newsletter jobs) are optional and get defaults when an existing store is read. Existing rules get order `0`, so they keep their name-based order.
+- **No new environment variables or `connector.toml` keys.** The ntfy-compatible ingest (`/ntfy/<topic>`) uses the existing connector listener (port 8090), so no new firewall rule is needed.
+- **Upgrade the hub and every connector together.** Newsletters, health checks, the new apps and the ntfy ingest are all handled by the connector. An old connector doesn't collect newsletter data, so newsletter runs only get data from upgraded connectors.
+- Browsers fetch the new stylesheet automatically (`/static/app.css?v=0.2.0`), so you don't need a hard refresh.
 
 ## 12. Troubleshooting
 

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}URL builder{% endblock %}
+{% block content %}
+{% macro tile(s) %}
+<a class="card app-tile service-tile" href="/url-builder/{{ s.id }}">
+  <strong>{{ s.name }}</strong>
+  <span class="mono small muted">{{ s.schemas|join("://, ") }}://</span>
+  <span class="chips">
+    <span class="chip">tier {{ s.tier }}</span>
+    {% if s.html %}<span class="badge badge-ok">HTML</span>{% endif %}
+    {% if s.markdown %}<span class="badge badge-ok">Markdown</span>{% endif %}
+    {% if not s.html and not s.markdown %}<span class="badge badge-muted">Text</span>{% endif %}
+  </span>
+</a>
+{% endmacro %}
+{% import "macros.html" as m %}
+<div class="page-header">
+  <h1>Apprise URL builder</h1>
+  <p class="subtitle muted">Pick a service, fill in its fields and get a ready-to-use notification URL ({{ total }} services).</p>
+</div>
+
+<form method="get" action="/url-builder" class="card form-row" role="search">
+  <div class="field">
+    <label for="q">Search services</label>
+    <input id="q" name="q" type="search" maxlength="64" value="{{ q }}" placeholder="discord, telegram, ntfy, email…">
+  </div>
+  <button type="submit" class="btn btn-primary">{{ m.icon("search") }} Search</button>
+  {% if q %}<a class="btn btn-ghost" href="/url-builder">Clear</a>{% endif %}
+</form>
+
+{% if q %}
+<h2>{{ services|length }} service{{ "" if services|length == 1 else "s" }} matching “{{ q }}”</h2>
+{% else %}
+<h2>Popular</h2>
+{% endif %}
+{% if services %}
+<div class="card-grid">{% for s in services %}{{ tile(s) }}{% endfor %}</div>
+{% else %}
+{{ m.empty("No matching service", "Try another name or URL scheme.", none, none, "search") }}
+{% endif %}
+
+{% if others %}
+<details class="card">
+  <summary><h2 class="inline">All other services ({{ others|length }})</h2></summary>
+  <div class="card-grid">{% for s in others %}{{ tile(s) }}{% endfor %}</div>
+</details>
+{% endif %}
+{% endblock %}

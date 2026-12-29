@@ -160,6 +160,62 @@ fn app_base(app: AppKind) -> (&'static str, &'static str, Fields) {
                 ("profiles_updated", json!(2)),
             ],
         ),
+        AppKind::Qbittorrent => (
+            "Dune.Part.Two.2024.2160p.UHD.BluRay.x265-FraMeSToR",
+            "radarr",
+            vec![
+                ("name", json!("Dune.Part.Two.2024.2160p.UHD.BluRay.x265-FraMeSToR")),
+                ("category", json!("radarr")),
+                ("tags", json!("4k, movies")),
+                ("size_bytes", json!(64_424_509_440u64)),
+                ("ratio", json!("1.24")),
+                ("tracker", json!("tracker.example.org")),
+                ("state", json!("uploading")),
+                ("eta", json!("12m")),
+                ("app_url", json!("https://qbittorrent.example.com/")),
+            ],
+        ),
+        AppKind::Slskd => (
+            "Radiohead - In Rainbows (2007) [FLAC]",
+            "FLAC",
+            vec![
+                ("filename", json!("01 - 15 Step.flac")),
+                ("username", json!("vinyl_digger")),
+                ("files_count", json!(10)),
+                ("size_bytes", json!(314_572_800u64)),
+                ("app_url", json!("https://slskd.example.com/downloads")),
+            ],
+        ),
+        AppKind::Jdownloader => (
+            "Blender Open Movie – Sprite Fright",
+            "4 files",
+            vec![
+                ("package", json!("Blender Open Movie – Sprite Fright")),
+                ("name", json!("sprite_fright_1080p.mp4")),
+                ("files_count", json!(4)),
+                ("size_bytes", json!(1_181_116_006u64)),
+                ("host", json!("download.blender.org")),
+            ],
+        ),
+        AppKind::Questarr => (
+            "Hollow Knight: Silksong",
+            "PC",
+            vec![
+                ("game", json!("Hollow Knight: Silksong")),
+                ("platform", json!("PC")),
+                ("year", json!(2025)),
+                ("quality", json!("GOG")),
+                ("size_bytes", json!(7_516_192_768u64)),
+                ("indexer", json!("Prowlarr")),
+                ("download_client", json!("qBittorrent")),
+                ("request_user", json!("alice")),
+                ("app_url", json!("https://questarr.example.com/games/silksong")),
+                ("poster_url", json!("https://images.igdb.com/igdb/image/upload/t_cover_big/sample.jpg")),
+            ],
+        ),
+        AppKind::Custom => {
+            ("Backup job finished", "nightly", vec![("message", json!("Nightly backup completed in 4m 12s"))])
+        }
     }
 }
 
@@ -169,6 +225,9 @@ fn kind_fields(app: AppKind, kind: EventKind) -> Fields {
     let slug = app.slug();
     match kind {
         Test => vec![("message", json!("This is a test notification from NotifyWizard."))],
+        HealthIssue | HealthRestored if !is_servarr(app) => {
+            vec![("message", json!(health_message(app))), ("health_type", json!("ConnectionCheck"))]
+        }
         HealthIssue | HealthRestored => vec![
             ("message", json!("Indexers unavailable due to failures for more than 6 hours: NZBgeek")),
             ("health_type", json!("IndexerLongTermStatusCheck")),
@@ -181,10 +240,7 @@ fn kind_fields(app: AppKind, kind: EventKind) -> Fields {
         ],
         MissingDigest | QueueStalled => vec![
             ("count", json!(3)),
-            (
-                "items",
-                json!(["Severance S02E04", "The Bear S03E01", "Shōgun S01E05"]),
-            ),
+            ("items", stalled_items(app)),
             ("message", json!(if kind == QueueStalled { "Downloads stalled for more than 1 hour" } else { "Missing items detected" })),
         ],
         RequestCreated | RequestApproved | RequestDeclined | RequestAvailable | RequestFailed => {
@@ -207,7 +263,39 @@ fn kind_fields(app: AppKind, kind: EventKind) -> Fields {
         }
         IndexerRecovered => vec![("message", json!("Indexer is responding again"))],
         Generic => vec![("message", json!("Free-form notification body"))],
+        DownloadAdded => vec![("state", json!("downloading")), ("eta", json!("25m"))],
+        DownloadCompleted => vec![("state", json!("completed"))],
         _ => Vec::new(),
+    }
+}
+
+fn is_servarr(app: AppKind) -> bool {
+    matches!(
+        app,
+        AppKind::Sonarr
+            | AppKind::Radarr
+            | AppKind::Lidarr
+            | AppKind::Prowlarr
+            | AppKind::WhisparrV2
+            | AppKind::WhisparrEros
+    )
+}
+
+fn health_message(app: AppKind) -> &'static str {
+    match app {
+        AppKind::Qbittorrent => "Connection status is firewalled: incoming connections are blocked",
+        AppKind::Slskd => "Disconnected from the Soulseek server; retrying in 30s",
+        AppKind::Jdownloader => "Download folder is almost full (2.1 GB free)",
+        _ => "The application reported a problem with one of its checks",
+    }
+}
+
+fn stalled_items(app: AppKind) -> Value {
+    match app {
+        AppKind::Qbittorrent => json!(["Severance.S02E04.1080p.WEB", "The.Bear.S03E01.720p", "Shogun.S01E05.2160p"]),
+        AppKind::Slskd => json!(["Boards of Canada – Geogaddi", "Burial – Untrue", "Aphex Twin – Drukqs"]),
+        AppKind::Jdownloader => json!(["Linux ISO collection", "Blender demo files", "Podcast archive 2024"]),
+        _ => json!(["Severance S02E04", "The Bear S03E01", "Shōgun S01E05"]),
     }
 }
 
@@ -231,7 +319,8 @@ pub(crate) fn event(app: AppKind, kind: EventKind) -> NormalizedEvent {
         fields.insert(k.to_owned(), v);
     }
     let title = match kind {
-        EventKind::HealthIssue | EventKind::HealthRestored => "Indexers unavailable".to_owned(),
+        EventKind::HealthIssue | EventKind::HealthRestored if is_servarr(app) => "Indexers unavailable".to_owned(),
+        EventKind::HealthIssue | EventKind::HealthRestored => "Connection problem".to_owned(),
         EventKind::ApplicationUpdate => format!("{} updated", app.display_name()),
         EventKind::MissingDigest | EventKind::QueueStalled => format!("{} items", 3),
         EventKind::Test => "Test notification".to_owned(),
@@ -255,6 +344,8 @@ pub(crate) fn event(app: AppKind, kind: EventKind) -> NormalizedEvent {
             | RequestAvailable
             | ExtractionComplete
             | SyncCompleted
+            | DownloadAdded
+            | DownloadCompleted
     );
     let summary = if media_kind { format!("{} · {detail}", kind.label()) } else { kind.label() };
     NormalizedEvent {

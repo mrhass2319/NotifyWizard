@@ -57,11 +57,11 @@
   {% if sources %}
   <div class="table-wrap">
   <table>
-    <thead><tr><th scope="col">Name</th><th scope="col">App</th><th scope="col">Connector</th><th scope="col">Status</th><th scope="col">Version</th><th scope="col">Last OK</th><th scope="col">Inputs</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+    <thead><tr><th scope="col">Name</th><th scope="col">App</th><th scope="col">Connector</th><th scope="col">Status</th><th scope="col">Health</th><th scope="col">Version</th><th scope="col">Last seen</th><th scope="col">Inputs</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
     <tbody>
     {% for s in sources %}
     <tr>
-      <td><a href="/connections/sources/{{ s.id }}">{{ s.name }}</a></td>
+      <td><span class="app-name">{{ m.app_icon(s.app_slug) }}<a href="/connections/sources/{{ s.id }}">{{ s.name }}</a></span></td>
       <td>{{ s.app }}</td>
       <td>{{ s.connector }}</td>
       <td>
@@ -72,12 +72,14 @@
         {% else %}{{ m.badge("error", "unreachable") }}{% endif %}
         {% if s.last_error %}<br><span class="small error-text">{{ s.last_error }}</span>{% endif %}
       </td>
+      <td>{{ m.badge(s.health.level, s.health.label) }}</td>
       <td>{{ s.version or "—" }}</td>
-      <td class="nowrap">{{ s.last_ok|dt if s.last_ok else "never" }}</td>
+      <td class="nowrap">{{ s.last_seen|dt if s.last_seen else "never" }}{% if s.last_ok %}<br><span class="small muted">last OK {{ s.last_ok|dt }}</span>{% endif %}</td>
       <td class="small">
         {% if s.webhook %}<span class="tag">webhook</span>{% endif %}
         {% if s.poll %}<span class="tag">poll</span>{% endif %}
         {% if s.ingest %}<span class="tag">apprise ingest</span>{% endif %}
+        {% if s.ntfy %}<span class="tag">ntfy</span>{% endif %}
       </td>
       <td><a class="btn btn-small" href="/connections/sources/{{ s.id }}">{{ "Edit" if can_operate else "View" }}</a></td>
     </tr>
@@ -97,15 +99,17 @@
   <p class="muted small">What each adapter can do. Readarr is not supported (archived upstream); use BookOrbit or Audiobookshelf for books.</p>
   <div class="table-wrap">
   <table>
-    <thead><tr><th scope="col">Application</th><th scope="col">Group</th><th scope="col">Webhook</th><th scope="col">Polling</th><th scope="col">Apprise ingest</th><th scope="col">Events</th></tr></thead>
+    <thead><tr><th scope="col">Application</th><th scope="col">Group</th><th scope="col">Webhook</th><th scope="col">Polling</th><th scope="col">Apprise ingest</th><th scope="col">ntfy</th><th scope="col">Newsletter</th><th scope="col">Events</th></tr></thead>
     <tbody>
     {% for a in app_caps %}
     <tr>
-      <td>{{ a.name }}</td>
+      <td><span class="app-name">{{ m.app_icon(a.slug) }}{{ a.name }}</span></td>
       <td>{{ "Core" if a.core else "Phase 2" }}</td>
       <td>{{ m.badge("yes" if a.caps.webhook else "muted", "yes" if a.caps.webhook else "no") }}</td>
       <td>{{ m.badge("yes" if a.caps.poll else "muted", "yes" if a.caps.poll else "no") }}</td>
       <td>{{ m.badge("yes" if a.caps.ingest else "muted", "yes" if a.caps.ingest else "no") }}</td>
+      <td>{{ m.badge("yes" if a.caps.ntfy else "muted", "yes" if a.caps.ntfy else "no") }}</td>
+      <td>{{ m.badge("yes" if a.caps.newsletter else "muted", "yes" if a.caps.newsletter else "no") }}</td>
       <td class="small">{% if a.caps.events %}<details><summary>{{ a.caps.events|length }} kinds</summary>{{ a.caps.events|join(", ") }}</details>{% else %}—{% endif %}</td>
     </tr>
     {% endfor %}

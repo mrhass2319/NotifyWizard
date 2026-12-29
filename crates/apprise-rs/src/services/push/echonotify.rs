@@ -1,7 +1,7 @@
 //! EchoNotify. Ported from Apprise `echonotify.py`.
 
 use async_trait::async_trait;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit as _, Mac};
 use secrecy::SecretString;
 use serde_json::json;
 use sha2::Sha256;

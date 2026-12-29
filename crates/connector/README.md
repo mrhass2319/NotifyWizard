@@ -41,8 +41,16 @@ Sources (URLs, API keys, webhook credentials) are managed in the hub. The connec
 | `GET /healthz` | Liveness check |
 | `POST /hooks/<source_id>` | App webhooks (HTTP Basic auth with the source's webhook username/password, JSON body, 1 MiB max) |
 | `POST /notify/<ingest_key>` | Apprise API-compatible ingest |
+| `PUT\|POST /ntfy/<topic>` | ntfy-compatible publish: the body is the message. Metadata goes in the headers `X-Title`/`Title`/`t`, `X-Priority`/`Priority`/`p` (1–5 or min/low/default/high/urgent/max), `X-Tags`/`Tags`/`ta`, `X-Markdown`/`Markdown`/`md` and `X-Click`. |
+| `POST /ntfy` | ntfy JSON publish: `{topic, message, title, priority, tags, click, markdown}` |
 
 Repeated authentication failures from one IP are rate-limited and receive HTTP 429.
+
+The ntfy endpoints work only for sources with *ntfy ingest* enabled. Authenticate with either:
+- `Authorization: Bearer <ingest_key>`, or
+- HTTP Basic auth with any username and the ingest key as the password.
+
+Credentials in the URL (`?auth=`) are rejected. Topics must match `[A-Za-z0-9_-]{1,64}`. The response mimics ntfy's format: `{id, time, event: "message", topic, message}`.
 
 ## Webhook setup per app
 
@@ -69,4 +77,22 @@ In the examples below, `<connector>` is the connector's address (for example `19
 - **Audiobookshelf / Bazarr / Shelfmark / Recyclarr** (Apprise-based notifications): add the Apprise URL `apprise://<connector>/<ingest_key>`. These apps send Apprise API-style JSON to `/notify/<ingest_key>`.
   - Audiobookshelf: *Settings → Notifications*, with the Apprise API URL set to `http://<connector>/notify/<ingest_key>`.
 
+- **Any ntfy-capable app (including *Custom* sources)**:
+  - Server: `http://<connector>/ntfy`
+  - Topic: any valid topic
+  - Access token: the ingest key
+
 Polling needs no setup on the app side. Give the source's base URL and API key to the hub. The API key is sent only in request headers.
+
+The poller also calls each app's health endpoints, at most every 5 minutes per source, and reports the result in the source status. Two apps use a username and password instead of an API key; both are configured in the hub:
+- **qBittorrent**: the session cookie is kept in memory only. Leave the username empty if the connector's IP bypasses WebUI authentication.
+- **JDownloader**: credentials are sent with HTTP Basic auth.
+
+## Newsletters
+
+The hub can hand the connector newsletter jobs through its config. For each job:
+- The connector collects the data from the local app. All requests are read-only and time out after 120 s.
+- It POSTs the report to `/connector/v1/newsletter`, retrying with backoff on failure.
+- It records the job id in the local store so the job never runs twice.
+
+If collection fails, the report contains only a short sanitized error. It never includes URLs, keys or upstream response bodies.
