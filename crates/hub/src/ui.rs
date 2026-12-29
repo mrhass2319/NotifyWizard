@@ -106,6 +106,12 @@ pub struct Flash {
     pub msg: String,
 }
 
+impl From<Flash> for Value {
+    fn from(f: Flash) -> Self {
+        context! { kind => f.kind, msg => f.msg }
+    }
+}
+
 fn flash_sig(key: &[u8; 32], payload: &str) -> String {
     let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(key) else { return String::new() };
     mac.update(payload.as_bytes());

@@ -23,6 +23,17 @@ The scheduler ticks every 60 s. If the hub was down at a slot, it catches up as 
 | Audiobookshelf | New books, New audiobooks, New podcast episodes | `/api/libraries`, `/api/libraries/{id}/items` (up to 5 pages of 100), `/api/libraries/{id}/recent-episodes` |
 | BookOrbit | New books, Requests fulfilled | `/api/v1/books`, falling back to fulfilled `/api/v1/book-requests` |
 | Shelfmark | New books, Requests fulfilled | `/api/status` (done/completed/available buckets), falling back to `/api/requests` |
+| Questarr *(v0.2.1)* | New games, Games released, Coming soon | `/api/integration/library` (one fetch shared by all three sections) |
+
+**Questarr sections** *(v0.2.1)*:
+
+| Section | Contents |
+|---|---|
+| New games | Games added to the library in the period (`addedAt`) |
+| Games released | Games whose release date falls in the period. Games with release status `delayed` or `tbd` are left out |
+| Coming soon | Games whose release date falls in the **look-ahead** window |
+
+Items show platforms and genres (genres also work as category filters), the library status (e.g. *Wanted*, *Owned*), the cover when it is a public `https` URL, and a Steam store link when the game has a Steam app id. The Questarr API key needs the `read` (or `all`) scope. A `requests`-only key can't read the library.
 
 The connector reads the app with the same credentials (API key) as the source's poller, so enter them on the source and keep the connector online. See [API assumptions](Connecting-Apps#api-assumptions) for the parts that haven't been verified against live instances.
 

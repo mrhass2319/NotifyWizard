@@ -104,7 +104,7 @@ pub(crate) async fn poll(api: &Api<'_>, state: &mut PollState) -> Result<PollOut
     let list = api.get("/api/v0/transfers/downloads", &[]).await?;
     let events = diff_downloads(&ctx, state, state.primed, transfer_items(&list), STALL_AFTER_SECS, Utc::now());
     state.primed = true;
-    Ok(PollOutput { events, version: version_of(&app) })
+    Ok(PollOutput { events, version: version_of(&app), warnings: Vec::new() })
 }
 
 pub(crate) fn health_from(server: &Value, app: Option<&Value>) -> Vec<HealthCheck> {

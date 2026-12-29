@@ -1,0 +1,8 @@
+name: NotifyWizard CodeQL config
+# Test-only and tooling code is excluded so alerts focus on shipped code.
+paths-ignore:
+  - "**/tests.rs"
+  - "**/tests_*.rs"
+  - "**/tests/**"
+  - fuzz/**
+  - scripts/**

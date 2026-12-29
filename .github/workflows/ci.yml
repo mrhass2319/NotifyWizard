@@ -43,7 +43,9 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: python3 scripts/e2e_smoke.py
+      # Real Python Apprise clients (apprise://, json://, ntfy://) against the connector.
+      - run: python3 -m venv .e2e-venv && .e2e-venv/bin/pip install --require-hashes -r scripts/requirements-e2e.txt
+      - run: .e2e-venv/bin/python scripts/e2e_smoke.py --apprise
       - run: python3 scripts/e2e_smoke.py --no-build --tls
   supply-chain:
     name: cargo-deny

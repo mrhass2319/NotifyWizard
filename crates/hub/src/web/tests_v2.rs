@@ -412,6 +412,7 @@ async fn health_is_sanitized_and_shown() {
     let report = StatusReport {
         connector_version: "0.2.0".into(),
         sources: vec![SourceStatus { source_id: sid.clone(), reachable: true, health, ..Default::default() }],
+        unknown_key_rejections: 0,
     };
     let (s, _) = f.post_json(STATUS_PATH, Some(&token), serde_json::to_string(&report).unwrap()).await;
     assert_eq!(s, StatusCode::OK);

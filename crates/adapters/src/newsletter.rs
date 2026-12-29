@@ -149,6 +149,7 @@ fn sanitize(item: &mut NewsletterItem) {
     item.genres = item.genres.iter().map(|g| truncate(g.trim(), 50)).filter(|g| !g.is_empty()).take(8).collect();
     item.network = item.network.take().map(|n| truncate(n.trim(), 100));
     item.quality = item.quality.take().map(|q| truncate(q.trim(), 60));
+    item.status = item.status.take().map(|q| truncate(q.trim(), 40)).filter(|q| !q.is_empty());
     item.rating = item.rating.filter(|r| r.is_finite() && *r > 0.0).map(|r| r.min(10.0));
 }
 
@@ -785,6 +786,77 @@ pub(crate) fn shelfmark_done(opts: &Opts, status: &Value) -> Vec<Entry> {
     out
 }
 
+// ---- Questarr -------------------------------------------------------------------
+
+fn game_item(opts: &Opts, g: &Value, date: DateTime<Utc>) -> Entry {
+    let platforms = str_list(g.get("platforms"));
+    let genres = str_list(g.get("genres"));
+    let join = |v: &[String], n: usize| v.iter().take(n).map(String::as_str).collect::<Vec<_>>().join(", ");
+    let subtitle = [join(&platforms, 4), join(&genres, 3)].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>();
+    let status = s(g, "status").map(str::trim).filter(|x| !x.is_empty()).map(|x| {
+        let mut c = x.chars();
+        c.next().map(|f| f.to_uppercase().chain(c.flat_map(char::to_lowercase)).collect::<String>()).unwrap_or_default()
+    });
+    let steam = positive_id(g, "steamAppId").map(|id| format!("https://store.steampowered.com/app/{id}/"));
+    let item = NewsletterItem {
+        title: s(g, "title").unwrap_or("Untitled").to_owned(),
+        subtitle: (!subtitle.is_empty()).then(|| subtitle.join(" · ")),
+        year: date_any(g, &["releaseDate"]).map(|d| chrono::Datelike::year(&d)).filter(|y| (1950..=3000).contains(y)),
+        poster_url: s(g, "coverUrl").and_then(|u| opts.public_url(u)),
+        link: steam,
+        date: Some(date),
+        status,
+        ..Default::default()
+    };
+    // Genres are already in the subtitle; keep them as tags for category filters.
+    Entry { item, tags: genres }
+}
+
+fn games_list(list: &Value) -> Vec<&Value> {
+    match list.get("games") {
+        Some(g) => as_list(g),
+        None => as_list(list),
+    }
+}
+
+/// Games added to the Questarr library in the period (`addedAt`).
+pub(crate) fn questarr_new_games(opts: &Opts, list: &Value) -> Vec<Entry> {
+    games_list(list)
+        .into_iter()
+        .filter_map(|g| {
+            let added = date_any(g, &["addedAt"]).filter(|d| opts.in_period(*d))?;
+            Some(game_item(opts, g, added))
+        })
+        .collect()
+}
+
+fn release_pending(g: &Value) -> bool {
+    s(g, "releaseStatus").is_some_and(|r| r.eq_ignore_ascii_case("delayed") || r.eq_ignore_ascii_case("tbd"))
+}
+
+/// Games whose release date falls in the period (and that were not delayed).
+pub(crate) fn questarr_released(opts: &Opts, list: &Value) -> Vec<Entry> {
+    games_list(list)
+        .into_iter()
+        .filter(|g| !release_pending(g))
+        .filter_map(|g| {
+            let when = date_any(g, &["releaseDate"]).filter(|d| opts.in_period(*d))?;
+            Some(game_item(opts, g, when))
+        })
+        .collect()
+}
+
+/// Games releasing in the look-ahead window (usually still wanted).
+pub(crate) fn questarr_coming_soon(opts: &Opts, list: &Value) -> Vec<Entry> {
+    games_list(list)
+        .into_iter()
+        .filter_map(|g| {
+            let when = date_any(g, &["releaseDate"]).filter(|d| opts.in_lookahead(*d))?;
+            Some(game_item(opts, g, when))
+        })
+        .collect()
+}
+
 // ---- collection ----------------------------------------------------------------
 
 fn rfc(d: DateTime<Utc>) -> String {
@@ -800,6 +872,7 @@ async fn section(
     opts: &Opts,
     section: NewsletterSection,
     abs_libs: &Option<Value>,
+    games: &Option<Value>,
 ) -> Result<NewsletterSectionReport, AdapterError> {
     use NewsletterSection::*;
     let since = rfc(opts.since);
@@ -905,6 +978,14 @@ async fn section(
             }
             newest(entries)
         }
+        (AppKind::Questarr, NewGames | GamesReleased | ComingSoon) => {
+            let lib = games.as_ref().ok_or_else(|| AdapterError::Malformed("no library".into()))?;
+            match section {
+                NewGames => newest(questarr_new_games(opts, lib)),
+                GamesReleased => newest(questarr_released(opts, lib)),
+                _ => Ok(finish(section, questarr_coming_soon(opts, lib), opts, true)),
+            }
+        }
         _ => Err(AdapterError::Unsupported("newsletter section")),
     }
 }
@@ -930,11 +1011,17 @@ pub(crate) async fn collect(api: &Api<'_>, job: &NewsletterJob) -> Result<Vec<Ne
     } else {
         None
     };
+    // One library fetch serves every Questarr section.
+    let games = if api.spec.app == AppKind::Questarr && !wanted.is_empty() {
+        Some(api.get_large("/api/integration/library", &[]).await?)
+    } else {
+        None
+    };
     let mut out = Vec::new();
     let mut first_err = None;
     let mut failed = 0usize;
     for sec in &wanted {
-        match section(api, &opts, *sec, &abs_libs).await {
+        match section(api, &opts, *sec, &abs_libs, &games).await {
             Ok(r) => out.push(r),
             Err(e) => {
                 tracing::warn!(source_id = %api.spec.id, section = %sec.slug(), error = %e, "newsletter section failed");

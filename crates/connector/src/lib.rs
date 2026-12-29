@@ -181,6 +181,7 @@ pub async fn run(args: Vec<String>) -> anyhow::Result<()> {
                 let report = StatusReport {
                     connector_version: env!("CARGO_PKG_VERSION").to_owned(),
                     sources: registry.statuses(),
+                    unknown_key_rejections: registry.unknown_key_rejections(),
                 };
                 if let Err(e) = hub.post_status(&report).await {
                     tracing::warn!(error = %e, "status report failed");

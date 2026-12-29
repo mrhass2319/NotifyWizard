@@ -46,7 +46,7 @@
 use std::collections::BTreeMap;
 use std::io::Write;
 
-use minijinja::value::Value;
+use minijinja::value::{Serde, Value};
 use minijinja::{AutoEscape, Environment, UndefinedBehavior};
 use serde::{Deserialize, Serialize};
 use shared_types::{AppKind, EventKind, NormalizedEvent, Severity};
@@ -275,8 +275,14 @@ fn build_env_with_fuel(set: &TemplateSet, fuel: u64) -> Result<Environment<'_>, 
     env.set_fuel(Some(fuel));
     env.set_recursion_limit(RECURSION_LIMIT);
     env.set_undefined_behavior(UndefinedBehavior::Chainable);
-    env.set_trim_blocks(true);
-    env.set_lstrip_blocks(true);
+    env.set_syntax(
+        env.syntax()
+            .to_builder()
+            .trim_blocks(true)
+            .lstrip_blocks(true)
+            .build()
+            .map_err(|e| syntax(PART_TEXT, e.to_string()))?,
+    );
     env.set_auto_escape_callback(|name| if name == PART_HTML { AutoEscape::Html } else { AutoEscape::None });
 
     env.add_filter("truncate", |v: Value, length: Option<usize>, end: Option<String>| -> String {
@@ -422,7 +428,7 @@ fn clean_subject(s: &str) -> String {
 
 /// Convert any serializable value into a template value.
 pub(crate) fn to_value<T: Serialize>(v: T) -> Value {
-    Value::from_serialize(v)
+    Value::from(Serde(v))
 }
 
 pub(crate) fn escape_html(s: &str) -> String {

@@ -276,3 +276,43 @@ fn capabilities_are_consistent() {
         );
     }
 }
+
+#[test]
+fn questarr_webhooks() {
+    let parse = |ty: &str, data: serde_json::Value| {
+        let body = serde_json::json!({"id": "7f9c1c2e-delivery", "type": ty, "createdAt": "2025-03-01T12:00:00.000Z", "data": data});
+        parse_webhook(AppKind::Questarr, SRC, body.to_string().as_bytes()).unwrap_or_else(|e| panic!("{ty}: {e}"))
+    };
+    let dl = serde_json::json!({"gameId": "g1", "gameTitle": "Hades II", "downloadId": "d1", "downloadTitle": "Hades.II-GOG"});
+    let ev = &parse("download.completed", dl.clone())[0];
+    assert_safe(ev);
+    assert_eq!((ev.kind, ev.origin, ev.title.as_str()), (EventKind::Imported, Origin::Webhook, "Hades II"));
+    assert_eq!(ev.summary, "Download completed: Hades.II-GOG");
+    assert_eq!(ev.fields["game"], "Hades II");
+    assert_eq!(ev.fields["download_title"], "Hades.II-GOG");
+    assert!(ev.dedup_key.ends_with("webhook:7f9c1c2e-delivery"), "{}", ev.dedup_key);
+    assert_eq!(ev.occurred_at, "2025-03-01T12:00:00Z".parse::<chrono::DateTime<chrono::Utc>>().expect("date"));
+
+    let mut failed = dl.clone();
+    failed["reason"] = "Tracker error".into();
+    let ev = &parse("download.failed", failed)[0];
+    assert_eq!((ev.kind, ev.fields["reason"].as_str()), (EventKind::DownloadFailed, Some("Tracker error")));
+    // import.failed may lack the game: fall back to the download title.
+    let ev = &parse(
+        "import.failed",
+        serde_json::json!({"downloadId": "d1", "gameId": null, "downloadTitle": "X.Y", "reason": "No files"}),
+    )[0];
+    assert_eq!(
+        (ev.kind, ev.title.as_str(), ev.summary.as_str()),
+        (EventKind::ImportFailed, "X.Y", "Import failed: No files")
+    );
+    let rel = serde_json::json!({"gameId": "g2", "gameTitle": "Silksong", "releaseDate": "2025-09-04"});
+    let ev = &parse("game.released", rel.clone())[0];
+    assert_eq!((ev.kind, ev.fields["release_date"].as_str()), (EventKind::RequestAvailable, Some("2025-09-04")));
+    let ev = &parse("game.delayed", rel)[0];
+    assert_eq!((ev.kind, ev.title.as_str()), (EventKind::Generic, "Release delayed: Silksong"));
+    assert_eq!(ev.summary, "New release date: 2025-09-04");
+    assert_eq!(parse("webhook.test", serde_json::json!({"message": "hi"}))[0].kind, EventKind::Test);
+    assert!(parse("game.unknown", serde_json::json!({})).is_empty());
+    assert!(matches!(parse_webhook(AppKind::Questarr, SRC, br#"{"data":{}}"#), Err(AdapterError::Malformed(_))));
+}

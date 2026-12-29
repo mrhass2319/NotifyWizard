@@ -141,6 +141,45 @@ fn fuel_exhaustion_returns_error() {
     assert!(start.elapsed() < Duration::from_secs(5));
 }
 
+/// Guards the sandbox against new engine defaults (e.g. after a MiniJinja
+/// upgrade): no built-in filters/tests/globals, recursion limit and
+/// whitespace settings still applied.
+#[test]
+fn sandbox_environment_stays_minimal() {
+    let e = event_with_title("<b>x</b>");
+    for src in [
+        "{{ event.title|safe }}",
+        "{{ event.title|e }}",
+        "{{ event.title|tojson }}",
+        "{{ event.title|replace('a', 'b') }}",
+        "{{ event.title|indent(1000000) }}",
+        "{{ range(10) }}",
+        "{{ namespace() }}",
+        "{{ dict(a=1) }}",
+        "{{ debug() }}",
+        "{{ lipsum() }}",
+        "{% if event is mapping %}x{% endif %}",
+    ] {
+        let t = set(src);
+        assert!(matches!(render(&t, &e, &ctx()), Err(TemplateError::Render { part: "html", .. })), "{src}");
+    }
+    let html = render(&set("<p>{{ event.title }}</p>"), &e, &ctx()).unwrap().html.unwrap();
+    assert!(html.contains("&lt;b&gt;x&lt;/b&gt;") && !html.contains("<b>x"), "{html}");
+
+    let nested = |depth: usize| TemplateSet {
+        subject: "s".into(),
+        text: format!("{}x{}", "{% for a in [1] %}".repeat(depth), "{% endfor %}".repeat(depth)),
+        ..Default::default()
+    };
+    assert_eq!(render(&nested(8), &e, &ctx()).unwrap().text, "x");
+    let err = render(&nested(RECURSION_LIMIT + 8), &e, &ctx()).unwrap_err();
+    assert!(matches!(&err, TemplateError::Render { message, .. } if message.contains("recursion")), "{err:?}");
+
+    let t =
+        TemplateSet { subject: "s".into(), text: "{% if true %}\n  a\n  {% endif %}\nb".into(), ..Default::default() };
+    assert_eq!(render(&t, &e, &ctx()).unwrap().text, "  a\nb");
+}
+
 #[test]
 fn output_limit_enforced() {
     let mut e = event_with_title(&"y".repeat(10_000));
@@ -416,10 +455,15 @@ fn newsletter_builtins_render_sample() {
                 for title in ["Severance", "Dune: Part Two", "The Way of Kings", "Piranesi", "Brat"] {
                     assert!(part.contains(title), "{} missing {title}", b.key);
                 }
+                // Questarr games: status on every item, release date in "Games released".
+                assert!(part.contains("Hollow Knight: Silksong") && part.contains("Owned"), "{}", b.key);
+                assert!(part.contains("Clair Obscur") && part.contains("Wanted"), "{}", b.key);
+                assert!(part.contains("New games") && part.contains("Games released"), "{}", b.key);
             }
             assert!(out.text.contains("…and 4 more"), "{}: {}", b.key, out.text);
             assert!(html.contains("…and 4 more"));
             assert!(html.contains("#35c5f4") && html.contains("#ffc230"), "{}: {html}", b.key);
+            assert!(html.contains("#1f3b5c"), "{}: Questarr brand colour", b.key);
             assert!(html.contains("prefers-color-scheme: dark"));
             assert!(html.contains("href=\"https://notify.example.com/unsubscribe/sample\""));
             // The plain style is text-first and never shows images.

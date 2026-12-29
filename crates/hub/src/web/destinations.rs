@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use minijinja::context;
+use minijinja::value::Serde;
 use shared_types::{AppKind, EventKind};
 
 use crate::auth::{AuthCtx, AuthForm};
@@ -23,7 +24,7 @@ fn dest_row(d: &Destination) -> minijinja::Value {
         DestinationKind::Resend { to, .. } => (to.join(", "), "resend".to_string()),
     };
     context! {
-        id => d.id, name => d.name, kind => d.kind.kind_slug(), summary => summary, service => service,
+        id => &d.id, name => &d.name, kind => d.kind.kind_slug(), summary => summary, service => service,
         enabled => d.enabled, allow_sensitive => d.allow_sensitive, allow_remote_images => d.allow_remote_images,
     }
 }
@@ -111,7 +112,7 @@ async fn form_page(
         headers,
         "destination_form.html",
         "destinations",
-        context! { dest => view, error => error, resend_configured => settings.resend_api_key.is_some(), allow_private => settings.allow_private_targets },
+        context! { dest => Serde(view), error => &error, resend_configured => settings.resend_api_key.is_some(), allow_private => settings.allow_private_targets },
     )
     .await?;
     if error.is_some() {

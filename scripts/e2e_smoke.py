@@ -22,12 +22,18 @@ Steps:
      re-sending the same webhook is de-duplicated (one delivery).
   8. Asserts the hub and connector data dirs contain none of the secrets or event
      strings in plaintext.
+  9. With --apprise: also creates an "Other app" source with the Apprise and ntfy
+     ingest enabled and sends through the real Python `apprise` library
+     (`pip install apprise`): apprise:// (API v2 header, v1 path, method=json),
+     json:// to /notify/KEY and ntfy:// with token auth; each must be accepted
+     by the connector and arrive at the sink.
 
 Usage (from anywhere; Python 3.9+, stdlib only):
 
     python3 scripts/e2e_smoke.py            # build, run, clean up
     python3 scripts/e2e_smoke.py --no-build # reuse existing target/debug binaries
     python3 scripts/e2e_smoke.py --keep     # keep the work dir (data + logs)
+    python3 scripts/e2e_smoke.py --apprise  # also test with the real Python apprise library
 
 Scratch data lives in a temporary directory under `<target dir>/e2e-smoke/`.
 Exit status is 0 when every check passes, 1 otherwise. All processes started by the
@@ -253,6 +259,35 @@ def tree_hits(root, needles):
     return hits
 
 
+def apprise_send(url, title, body):
+    """Send one notification through the real Python Apprise library.
+
+    Returns (accepted, detail) where detail holds Apprise's log on failure.
+    """
+    import apprise  # optional dependency, only needed with --apprise
+
+    with apprise.LogCapture(level=apprise.logging.INFO) as logs:
+        a = apprise.Apprise()
+        if not a.add(url):
+            return False, "apprise did not understand the URL"
+        ok = a.notify(title=title, body=body)
+        detail = logs.getvalue().strip().replace("\n", " | ")
+    return bool(ok), "" if ok else detail[-400:]
+
+
+def apprise_urls(scheme_suffix, port, key):
+    """(label, URL) pairs covering the Apprise API, json:// and ntfy:// clients."""
+    s = scheme_suffix
+    host = f"127.0.0.1:{port}"
+    return [
+        ("apprise:// API v2 (X-Apprise-Config-ID)", f"apprise{s}://{host}/{key}"),
+        ("apprise:// API v1 (/notify/KEY)", f"apprise{s}://{host}/{key}?version=1"),
+        ("apprise:// method=json", f"apprise{s}://{host}/{key}?method=json"),
+        ("json:// to /notify/KEY", f"json{s}://{host}/notify/{key}"),
+        ("ntfy:// token auth", f"ntfy{s}://{key}@{host}/nw-e2e?auth=token"),
+    ]
+
+
 # ---- main ------------------------------------------------------------------------
 
 def main():
@@ -262,7 +297,14 @@ def main():
     ap.add_argument("--tls", action="store_true",
                     help="run hub and connector with the built-in HTTPS server (internal CA)")
     ap.add_argument("--bin", help="path to a prebuilt notifywizard executable (implies --no-build)")
+    ap.add_argument("--apprise", action="store_true",
+                    help="also send through the real Python apprise library (pip install apprise)")
     args = ap.parse_args()
+    if args.apprise:
+        try:
+            import apprise  # noqa: F401
+        except ImportError:
+            sys.exit("--apprise needs the Python apprise library: pip install apprise")
     if args.tls and not ssl.HAS_TLSv1_3:
         sys.exit(f"--tls needs a Python linked against OpenSSL with TLS 1.3 (this one: {ssl.OPENSSL_VERSION})")
 
@@ -419,6 +461,20 @@ def main():
             connector_id = None
         require("connector enrolled", connector_id)
 
+        # -- "Other app" source with the Apprise + ntfy ingest (created first so the
+        #    connector config snapshot that carries the Sonarr source carries it too) --
+        ingest_key = None
+        if args.apprise:
+            st, html, _ = b.post("/connections/sources", {
+                "app": "custom", "name": "Apprise E2E", "connector_id": connector_id,
+                "base_url": "http://127.0.0.1:9", "enabled": "1", "apprise_ingest_enabled": "1",
+                "ntfy_ingest_enabled": "1", "poll_interval_secs": "300", "generate_ingest": "1",
+            })
+            creds = {unescape(lbl): unescape(val) for val, lbl in
+                     re.findall(r'value="([^"]*)" class="mono" aria-label="([^"]*)"', html)}
+            ingest_key = next((v for k, v in creds.items() if k.startswith("Ingest key")), None)
+            require("ingest source created; ingest key shown once", st == 200 and ingest_key, st)
+
         # -- Sonarr source with generated webhook credentials --
         st, html, _ = b.post("/connections/sources", {
             "app": "sonarr", "name": "Sonarr E2E", "connector_id": connector_id,
@@ -490,6 +546,25 @@ def main():
         st = webhook(conn_base, source_id, download, hook_user, "wrong-password-0123456789")
         check("wrong Basic auth rejected with 401", st == 401, f"HTTP {st}")
 
+        # -- real Python Apprise clients against the connector ingest --
+        apprise_markers = []
+        if args.apprise:
+            if args.tls:
+                # requests (used by apprise) trusts this bundle for the connector listener.
+                os.environ["REQUESTS_CA_BUNDLE"] = os.path.join(conn_data, "listener-ca.pem")
+            run_id = base64.b32encode(os.urandom(5)).decode().rstrip("=")
+            for i, (label, url) in enumerate(apprise_urls("s" if args.tls else "", conn_port, ingest_key)):
+                marker = f"NW-E2E-{run_id}-{i}"
+                apprise_markers.append(marker)
+                ok, detail = apprise_send(url, f"{marker} {label}", f"Body for {label} via python apprise")
+                check(f"python apprise {label}: accepted", ok, detail)
+                try:
+                    wait_for(lambda m=marker: sink.matching(m), 30, 0.5, f"sink delivery for {label}")
+                    arrived = True
+                except TimeoutError:
+                    arrived = False
+                check(f"python apprise {label}: delivered to sink", arrived)
+
         # -- /deliveries --
         st, html, _ = b.get("/deliveries")
         rows = [r for r in re.findall(r"<tr>(.*?)</tr>", html, re.S) if "<td" in r]
@@ -514,7 +589,7 @@ def main():
 
         # -- no plaintext at rest --
         needles = [FAKE_API_KEY, hook_pass, hook_user, EVENT_TITLE, EPISODE_TITLE,
-                   f"127.0.0.1:{sink.port}/hook", ADMIN_EMAIL]
+                   f"127.0.0.1:{sink.port}/hook", ADMIN_EMAIL, ingest_key] + apprise_markers
         hits = tree_hits(hub_data, needles) + tree_hits(conn_data, needles)
         check("no plaintext secrets/event strings in data dirs", not hits,
               "; ".join(f"{os.path.relpath(p, work)} contains {n[:16]!r}" for p, n in hits[:6]))

@@ -17,6 +17,7 @@ fn spec(server: &MockServer, app: AppKind) -> SourceSpec {
         api_key: Some(SecretString::from(KEY.to_owned())),
         username: None,
         password: None,
+        webhook_enabled: false,
     }
 }
 
@@ -332,10 +333,11 @@ async fn qbittorrent_login_cookie_and_transitions() {
 }
 
 #[tokio::test]
-async fn qbittorrent_failed_login_is_unauthorized() {
+async fn qbittorrent_failed_login_is_unauthorized_then_backs_off() {
     let server = MockServer::start().await;
     let mut s = spec(&server, AppKind::Qbittorrent);
     s.id = "qbit-fail-test".into();
+    s.api_key = None;
     s.username = Some("admin".into());
     s.password = Some(SecretString::from("wrong".to_owned()));
     Mock::given(method("POST"))
@@ -345,6 +347,150 @@ async fn qbittorrent_failed_login_is_unauthorized() {
         .await;
     let err = poll(&client(), &s, &mut PollState::default()).await.err();
     assert!(matches!(err, Some(AdapterError::Unauthorized)));
+
+    // No second login attempt within the backoff window.
+    let err = poll(&client(), &s, &mut PollState::default()).await.err();
+    assert!(matches!(err, Some(AdapterError::LoginBackoff { retry_in_secs }) if retry_in_secs > 14 * 60));
+    let msg = err.map(|e| e.to_string()).unwrap_or_default();
+    assert!(msg.contains("login failed recently") && !msg.contains("wrong"), "{msg}");
+    let logins = |reqs: Vec<wiremock::Request>| reqs.iter().filter(|r| r.url.path() == "/api/v2/auth/login").count();
+    assert_eq!(logins(server.received_requests().await.expect("recording")), 1);
+
+    // Changing the credentials clears the backoff.
+    s.password = Some(SecretString::from("still-wrong".to_owned()));
+    let err = poll(&client(), &s, &mut PollState::default()).await.err();
+    assert!(matches!(err, Some(AdapterError::Unauthorized)));
+    assert_eq!(logins(server.received_requests().await.expect("recording")), 2);
+}
+
+#[tokio::test]
+async fn qbittorrent_banned_login_403_backs_off() {
+    let server = MockServer::start().await;
+    let mut s = spec(&server, AppKind::Qbittorrent);
+    s.id = "qbit-ban-test".into();
+    s.api_key = None;
+    s.username = Some("admin".into());
+    s.password = Some(SecretString::from("pw".to_owned()));
+    Mock::given(method("POST"))
+        .and(path("/api/v2/auth/login"))
+        .respond_with(
+            ResponseTemplate::new(403)
+                .set_body_string("Your IP address has been banned after too many failed authentication attempts."),
+        )
+        .mount(&server)
+        .await;
+    let err = poll(&client(), &s, &mut PollState::default()).await.err();
+    assert!(matches!(&err, Some(AdapterError::Forbidden(Some(r))) if r.contains("banned")), "{err:?}");
+    let err = poll(&client(), &s, &mut PollState::default()).await.err();
+    assert!(matches!(err, Some(AdapterError::LoginBackoff { .. })));
+}
+
+#[tokio::test]
+async fn qbittorrent_login_204_with_port_cookie() {
+    let server = MockServer::start().await;
+    let mut s = spec(&server, AppKind::Qbittorrent);
+    s.id = "qbit-204-test".into();
+    s.api_key = None;
+    s.username = Some("admin".into());
+    s.password = Some(SecretString::from("pw".to_owned()));
+    Mock::given(method("POST"))
+        .and(path("/api/v2/auth/login"))
+        .respond_with(ResponseTemplate::new(204).insert_header("set-cookie", "QBT_SID_8080=xyz789; HttpOnly; path=/"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v2/app/version"))
+        .and(header("cookie", "QBT_SID_8080=xyz789"))
+        .respond_with(ResponseTemplate::new(200).set_body_string("v5.1.0"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v2/torrents/info"))
+        .and(header("cookie", "QBT_SID_8080=xyz789"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(&server)
+        .await;
+    let r = poll(&client(), &s, &mut PollState::default()).await.expect("poll");
+    assert_eq!(r.status.app_version.as_deref(), Some("v5.1.0"));
+}
+
+#[tokio::test]
+async fn qbittorrent_api_key_uses_bearer_without_login() {
+    let server = MockServer::start().await;
+    let mut s = spec(&server, AppKind::Qbittorrent);
+    s.id = "qbit-key-test".into();
+    // A username is ignored when an API key is configured.
+    s.username = Some("admin".into());
+    s.password = Some(SecretString::from("pw".to_owned()));
+    let bearer = format!("Bearer {KEY}");
+    Mock::given(method("GET"))
+        .and(path("/api/v2/app/version"))
+        .and(header("authorization", bearer.as_str()))
+        .respond_with(ResponseTemplate::new(200).set_body_string("v5.2.0"))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v2/torrents/info"))
+        .and(header("authorization", bearer.as_str()))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!([])))
+        .mount(&server)
+        .await;
+    let r = poll(&client(), &s, &mut PollState::default()).await.expect("poll");
+    assert_eq!(r.status.app_version.as_deref(), Some("v5.2.0"));
+    let reqs = server.received_requests().await.expect("recording");
+    assert!(
+        reqs.iter().all(|r| r.method.as_str() == "GET" && !r.url.as_str().contains(KEY)),
+        "no login, key in header"
+    );
+}
+
+#[tokio::test]
+async fn bookorbit_forbidden_requests_degrade_to_warning() {
+    let server = MockServer::start().await;
+    let s = spec(&server, AppKind::BookOrbit);
+    let h = ("x-api-key", KEY);
+    get(&server, "/api/v1/auth/me", h, json!({"id": 1, "version": "0.9.1"})).await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/book-requests"))
+        .respond_with(ResponseTemplate::new(403).set_body_json(json!({
+            "statusCode": 403, "message": "Missing permission: book_request_access", "error": "Forbidden"
+        })))
+        .mount(&server)
+        .await;
+    let mut state = PollState::default();
+    let r = poll(&client(), &s, &mut state).await.expect("poll still succeeds");
+    assert!(r.events.is_empty());
+    assert_eq!(r.status.app_version.as_deref(), Some("0.9.1"));
+    assert_eq!(r.status.health.len(), 1);
+    assert_eq!(r.status.health[0].level, shared_types::HealthLevel::Warning);
+    assert_eq!(
+        r.status.health[0].message,
+        "API key lacks book_request_access permission; book requests are not monitored"
+    );
+    let checks = adapters::health(&client(), &s).await.expect("health");
+    assert_eq!(checks.len(), 1);
+    assert!(checks[0].message.contains("book_request_access"));
+
+    // Once the permission is granted, existing requests are a quiet snapshot.
+    server.reset().await;
+    get(&server, "/api/v1/auth/me", h, json!({"id": 1, "version": "0.9.1"})).await;
+    let mount = |body: Value| {
+        Mock::given(method("GET"))
+            .and(path("/api/v1/book-requests"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+    };
+    mount(json!([{"id": 1, "status": "pending", "title": "Dune"}])).up_to_n_times(1).mount(&server).await;
+    let r = poll(&client(), &s, &mut state).await.expect("poll");
+    assert!(r.events.is_empty() && r.status.health.is_empty());
+    mount(json!([{"id": 1, "status": "approved", "title": "Dune"}])).mount(&server).await;
+    let r = poll(&client(), &s, &mut state).await.expect("poll");
+    assert_eq!(kinds(&r.events), vec![EventKind::RequestApproved]);
+
+    // A forbidden auth check still fails the poll.
+    server.reset().await;
+    Mock::given(method("GET")).respond_with(ResponseTemplate::new(403)).mount(&server).await;
+    let err = poll(&client(), &s, &mut state).await.err();
+    assert!(matches!(err, Some(AdapterError::Forbidden(None))));
 }
 
 #[tokio::test]
@@ -395,6 +541,7 @@ async fn jdownloader_packages_with_basic_auth() {
         Mock::given(method("POST"))
             .and(path("/downloadsV2/queryPackages"))
             .and(header(auth.0, auth.1))
+            .and(body_string_contains("{\"params\":[{"))
             .and(body_string_contains("\"saveTo\":false"))
             .respond_with(ResponseTemplate::new(200).set_body_json(body))
     };
@@ -443,6 +590,154 @@ async fn questarr_library_transitions() {
     let r = poll(&client(), &s, &mut state).await.expect("imported");
     assert_eq!(kinds(&r.events), vec![EventKind::Imported]);
     assert_eq!(r.status.app_version.as_deref(), Some("1.4.0"));
+    assert_eq!(r.status.health.len(), 1);
+    assert_eq!(r.status.health[0].level, shared_types::HealthLevel::Notice);
+    assert_eq!(r.status.health[0].message, "Library: 1 game (1 owned)");
+    assert_key_only_in_headers(&server).await;
+}
+
+#[tokio::test]
+async fn questarr_webhook_source_skips_poll_import_events() {
+    let server = MockServer::start().await;
+    let mut s = spec(&server, AppKind::Questarr);
+    s.webhook_enabled = true;
+    let h = ("x-api-key", KEY);
+    get(&server, "/api/integration/ping", h, json!({"service": "questarr", "version": "1.4.0"})).await;
+    let lib = |a: &str, b: &str| {
+        json!({"games": [
+            {"id": "g1", "title": "Hades II", "status": a},
+            {"id": "g2", "title": "Tunic", "status": b},
+            {"id": "g3", "title": "Celeste", "status": "wanted"},
+        ]})
+    };
+    let mount = |body: Value| {
+        Mock::given(method("GET"))
+            .and(path("/api/integration/library"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(body))
+    };
+    let mut state = PollState::default();
+    mount(lib("downloading", "downloading")).up_to_n_times(1).mount(&server).await;
+    poll(&client(), &s, &mut state).await.expect("prime");
+    mount(lib("owned", "wanted")).mount(&server).await;
+    let r = poll(&client(), &s, &mut state).await.expect("poll");
+    assert!(r.events.is_empty(), "webhooks deliver completed/failed downloads: {:?}", kinds(&r.events));
+    assert_eq!(r.status.health[0].message, "Library: 3 games (2 wanted, 1 owned)");
+}
+
+#[tokio::test]
+async fn questarr_expired_key_and_health() {
+    let server = MockServer::start().await;
+    let s = spec(&server, AppKind::Questarr);
+    Mock::given(method("GET"))
+        .and(path("/api/integration/ping"))
+        .respond_with(
+            ResponseTemplate::new(401).set_body_json(json!({"error": "API key expired", "code": "API_KEY_EXPIRED"})),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/ready"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"status": "ok", "checks": {"database": "ok"}})))
+        .mount(&server)
+        .await;
+    let err = poll(&client(), &s, &mut PollState::default()).await.err();
+    assert!(matches!(err, Some(AdapterError::ApiKeyExpired)), "{err:?}");
+    let checks = adapters::health(&client(), &s).await.expect("health");
+    assert_eq!(checks.len(), 1);
+    assert_eq!(checks[0].level, shared_types::HealthLevel::Error);
+    assert!(checks[0].message.contains("expired"));
+
+    server.reset().await;
+    let soon = (chrono::Utc::now() + chrono::Duration::days(5)).to_rfc3339();
+    get(
+        &server,
+        "/api/integration/ping",
+        ("x-api-key", KEY),
+        json!({"service": "questarr", "version": "1.4.0", "scope": "requests", "expiresAt": soon}),
+    )
+    .await;
+    Mock::given(method("GET"))
+        .and(path("/api/ready"))
+        .respond_with(
+            ResponseTemplate::new(503)
+                .set_body_json(json!({"status": "error", "checks": {"database": "ok", "igdb": "error"}})),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/integration/library"))
+        .respond_with(ResponseTemplate::new(403).set_body_json(json!({"code": "API_KEY_SCOPE_DENIED"})))
+        .mount(&server)
+        .await;
+    let checks = adapters::health(&client(), &s).await.expect("health");
+    let msgs: Vec<_> = checks.iter().map(|c| (c.level, c.message.as_str())).collect();
+    assert_eq!(checks.len(), 3, "{msgs:?}");
+    assert!(checks[0].message.contains("expires in 4 days") || checks[0].message.contains("expires in 5 days"));
+    assert!(checks[1].message.contains("'requests' scope"));
+    assert_eq!(checks[2].message, "IGDB metadata service check failing");
+    // A requests-only key still polls (version) without failing the source.
+    let r = poll(&client(), &s, &mut PollState::default()).await.expect("poll");
+    assert!(r.events.is_empty() && r.status.health.is_empty());
+    assert_eq!(r.status.app_version.as_deref(), Some("1.4.0"));
+}
+
+#[tokio::test]
+async fn questarr_newsletter_end_to_end() {
+    let server = MockServer::start().await;
+    let h = ("x-api-key", KEY);
+    get(
+        &server,
+        "/api/integration/library",
+        h,
+        json!({"games": [
+            {"id": "1", "title": "Added", "status": "owned", "addedAt": "2025-03-02T10:00:00.000Z",
+             "releaseDate": "2024-02-01", "releaseStatus": "released", "platforms": ["PC", "Nintendo Switch"],
+             "genres": ["Action", "Platform"], "coverUrl": "https://images.igdb.com/igdb/image/upload/t_cover_big/a.jpg",
+             "steamAppId": 1030300},
+            {"id": "2", "title": "Released", "status": "wanted", "addedAt": "2024-01-01T00:00:00Z",
+             "releaseDate": "2025-03-04", "releaseStatus": "released", "coverUrl": "http://questarr.lan/c.jpg"},
+            {"id": "3", "title": "Delayed", "status": "wanted", "addedAt": "2024-01-01T00:00:00Z",
+             "releaseDate": "2025-03-05", "releaseStatus": "delayed"},
+            {"id": "4", "title": "Soon B", "status": "wanted", "releaseDate": "2025-03-12"},
+            {"id": "5", "title": "Soon A", "status": "wanted", "releaseDate": "2025-03-09"},
+            {"id": "6", "title": "Far", "status": "wanted", "releaseDate": "2025-06-01"}
+        ], "count": 6}),
+    )
+    .await;
+    use shared_types::NewsletterSection::*;
+    let job = shared_types::NewsletterJob {
+        job_id: "n1".into(),
+        source_id: "src1".into(),
+        sections: vec![NewGames, GamesReleased, ComingSoon],
+        details: shared_types::NewsletterDetail::ALL.to_vec(),
+        since: "2025-03-01T00:00:00Z".parse().expect("date"),
+        until: "2025-03-08T00:00:00Z".parse().expect("date"),
+        lookahead_days: 7,
+        max_items: 10,
+        categories: vec![],
+    };
+    let s = spec(&server, AppKind::Questarr);
+    let sections = adapters::newsletter(&client(), &s, &job).await.expect("newsletter");
+    let titles = |i: usize| sections[i].items.iter().map(|x| x.title.as_str()).collect::<Vec<_>>();
+    assert_eq!(titles(0), vec!["Added"]);
+    assert_eq!(titles(1), vec!["Released"], "delayed games are not released");
+    assert_eq!(titles(2), vec!["Soon A", "Soon B"], "soonest first");
+    let added = &sections[0].items[0];
+    assert_eq!(added.subtitle.as_deref(), Some("PC, Nintendo Switch · Action, Platform"));
+    assert_eq!(added.poster_url.as_deref(), Some("https://images.igdb.com/igdb/image/upload/t_cover_big/a.jpg"));
+    assert_eq!(added.link.as_deref(), Some("https://store.steampowered.com/app/1030300/"));
+    assert_eq!(added.status.as_deref(), Some("Owned"));
+    assert_eq!(added.year, Some(2024));
+    assert_eq!(sections[1].items[0].poster_url, None, "LAN artwork is dropped");
+    assert_eq!(sections[1].items[0].date, Some("2025-03-04T00:00:00Z".parse().expect("date")));
+    // Genres filter categories and the library is fetched once for all sections.
+    let mut j = job.clone();
+    j.categories = vec!["platform".into()];
+    j.max_items = 1;
+    let sections = adapters::newsletter(&client(), &s, &j).await.expect("newsletter");
+    assert_eq!((sections[0].total, sections[1].total, sections[2].total), (1, 0, 0));
+    let reqs = server.received_requests().await.expect("recording");
+    assert_eq!(reqs.len(), 2);
     assert_key_only_in_headers(&server).await;
 }
 
@@ -474,7 +769,7 @@ async fn health_checks_are_mapped() {
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"server_state": {"free_space_on_disk": 512}})))
         .mount(&server)
         .await;
-    // qBittorrent does not use API keys; the mock above must not match.
+    // qBittorrent API keys travel as a bearer token, never as `x-api-key`.
     let checks = adapters::health(&client(), &s).await;
     assert!(checks.is_err(), "x-api-key header must not be sent to qBittorrent");
     server.reset().await;

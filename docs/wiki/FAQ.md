@@ -75,7 +75,7 @@ Not yet. `apprise-rs` does not support attachments, and Apprise pushes that incl
 <details>
 <summary><strong>Can apps that only support ntfy send to NotifyWizard?</strong></summary>
 
-Yes. Since v0.2.0 the connector accepts ntfy publishes on `/ntfy/<topic>`. Point the app's ntfy server at `http://<connector>:8090/ntfy` and use the source's ingest key as the access token. See [ntfy-compatible Ingest](ntfy-Ingest).
+Yes. Since v0.2.0 the connector accepts ntfy publishes on `/ntfy/<topic>`, and since v0.2.1 also at the root (`/<topic>`). Point the app's ntfy server at `http://<connector>:8090` (or `…/ntfy`) and use the source's ingest key as the access token. From Apprise, use `ntfy://<ingest_key>@<connector>:8090/<topic>?auth=token`. See [ntfy-compatible Ingest](ntfy-Ingest).
 </details>
 
 <details>

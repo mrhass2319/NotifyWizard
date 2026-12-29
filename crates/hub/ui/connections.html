@@ -23,7 +23,8 @@
       <td>{{ c.version }}</td>
       <td class="nowrap">{{ c.last_seen|dt if c.last_seen else "never" }}</td>
       <td>{{ c.sources }}</td>
-      <td>{% if c.revoked %}{{ m.badge("revoked") }}{% else %}{{ m.badge("active") }}{% endif %}</td>
+      <td>{% if c.revoked %}{{ m.badge("revoked") }}{% else %}{{ m.badge("active") }}{% endif %}
+        {% if c.unknown_key_hint %}<br><span class="small warn-text" title="Counted since the connector started">{{ c.unknown_key_hint }}</span>{% endif %}</td>
       {% if is_admin %}<td>{% if not c.revoked %}{{ m.post_button("/connections/connectors/" ~ c.id ~ "/revoke", csrf, "Revoke", "btn btn-small btn-danger-outline", "The connector immediately loses access. Its sources stop receiving events until moved to another connector.") }}{% endif %}</td>{% endif %}
     </tr>
     {% endfor %}
@@ -57,12 +58,12 @@
   {% if sources %}
   <div class="table-wrap">
   <table>
-    <thead><tr><th scope="col">Name</th><th scope="col">App</th><th scope="col">Connector</th><th scope="col">Status</th><th scope="col">Health</th><th scope="col">Version</th><th scope="col">Last seen</th><th scope="col">Inputs</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+    <thead><tr><th scope="col">Name</th><th scope="col">App</th><th scope="col">Connector</th><th scope="col">Status</th><th scope="col">Health</th><th scope="col">Version</th><th scope="col">Last seen</th><th scope="col">Inputs</th><th scope="col">Ingest</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
     <tbody>
     {% for s in sources %}
     <tr>
       <td><span class="app-name">{{ m.app_icon(s.app_slug) }}<a href="/connections/sources/{{ s.id }}">{{ s.name }}</a></span></td>
-      <td>{{ s.app }}</td>
+      <td>{{ s.app }}{% if s.beta %} {{ m.beta(beta_hint) }}{% endif %}</td>
       <td>{{ s.connector }}</td>
       <td>
         {% if not s.enabled %}{{ m.badge("disabled") }}
@@ -70,6 +71,7 @@
         {% elif s.reachable and not s.last_error %}{{ m.badge("ok") }}
         {% elif s.reachable %}{{ m.badge("warn", "degraded") }}
         {% else %}{{ m.badge("error", "unreachable") }}{% endif %}
+        {% if s.diag.access_denied %}<br>{{ m.badge("error", "access denied") }}{% endif %}
         {% if s.last_error %}<br><span class="small error-text">{{ s.last_error }}</span>{% endif %}
       </td>
       <td>{{ m.badge(s.health.level, s.health.label) }}</td>
@@ -80,6 +82,13 @@
         {% if s.poll %}<span class="tag">poll</span>{% endif %}
         {% if s.ingest %}<span class="tag">apprise ingest</span>{% endif %}
         {% if s.ntfy %}<span class="tag">ntfy</span>{% endif %}
+      </td>
+      <td class="small nowrap">
+        {% if s.diag.reported %}
+        <span title="Accepted / rejected since the connector started">{{ s.diag.accepted }} ok · {% if s.diag.rejected %}<span class="warn-text">{{ s.diag.rejected }} rejected</span>{% else %}0 rejected{% endif %}</span>
+        {% if s.diag.last_rejected_at %}<br><span class="muted">last {{ s.diag.last_rejected_at|dt }}</span>{% endif %}
+        {% if s.diag.last_rejected_reason %}<br><span class="warn-text">{{ s.diag.last_rejected_reason }}</span>{% endif %}
+        {% else %}—{% endif %}
       </td>
       <td><a class="btn btn-small" href="/connections/sources/{{ s.id }}">{{ "Edit" if can_operate else "View" }}</a></td>
     </tr>
@@ -96,14 +105,14 @@
 
 <section class="card">
   <h2>Supported applications</h2>
-  <p class="muted small">What each adapter can do. Readarr is not supported (archived upstream); use BookOrbit or Audiobookshelf for books.</p>
+  <p class="muted small">What each adapter can do. Readarr is not supported (archived upstream); use BookOrbit or Audiobookshelf for books. <span class="badge badge-beta badge-plain">Beta</span> marks integrations whose API mapping is not yet verified on all versions.</p>
   <div class="table-wrap">
   <table>
     <thead><tr><th scope="col">Application</th><th scope="col">Group</th><th scope="col">Webhook</th><th scope="col">Polling</th><th scope="col">Apprise ingest</th><th scope="col">ntfy</th><th scope="col">Newsletter</th><th scope="col">Events</th></tr></thead>
     <tbody>
     {% for a in app_caps %}
     <tr>
-      <td><span class="app-name">{{ m.app_icon(a.slug) }}{{ a.name }}</span></td>
+      <td><span class="app-name">{{ m.app_icon(a.slug) }}{{ a.name }}</span>{% if a.beta %} {{ m.beta(beta_hint) }}{% endif %}</td>
       <td>{{ "Core" if a.core else "Phase 2" }}</td>
       <td>{{ m.badge("yes" if a.caps.webhook else "muted", "yes" if a.caps.webhook else "no") }}</td>
       <td>{{ m.badge("yes" if a.caps.poll else "muted", "yes" if a.caps.poll else "no") }}</td>

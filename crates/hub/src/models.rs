@@ -114,6 +114,9 @@ pub struct Connector {
     /// sha256 of the bearer token (to revoke the token record).
     #[serde(default)]
     pub token_hash: String,
+    /// Ingest requests with a key that matched no source (reported by the connector).
+    #[serde(default)]
+    pub unknown_key_rejections: u64,
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -124,6 +127,9 @@ pub struct SecretFlags {
     /// Login username/password (qBittorrent, JDownloader).
     #[serde(default)]
     pub login: bool,
+    /// Optional webhook HMAC-SHA256 secret (`X-NotifyWizard-Signature`).
+    #[serde(default)]
+    pub hmac: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

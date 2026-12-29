@@ -23,4 +23,24 @@ cat <<EOF
 sha256sum -c --ignore-missing SHA256SUMS
 gh attestation verify notifywizard-$ver-linux-\$(uname -m).tar.gz --repo $repo
 \`\`\`
+
+### Getting started
+
+1. Download \`notifywizard-$ver-linux-<arch>.tar.gz\` and \`SHA256SUMS\` from this release and
+   verify them with \`sha256sum -c --ignore-missing SHA256SUMS\` (see above).
+2. Unpack and run the bundled [\`install.sh\`](https://github.com/$repo/blob/$tag/packaging/linux/install.sh):
+
+   \`\`\`bash
+   tar xzf notifywizard-$ver-linux-\$(uname -m).tar.gz
+   cd notifywizard-$ver-linux-\$(uname -m)
+   sudo ./install.sh   # or --hub / --connector for a single role
+   \`\`\`
+
+3. Check the configuration read-only with \`notifywizard doctor\` (hub, uses the
+   \`NOTIFYWIZARD_*\` environment) or \`notifywizard doctor --connector /etc/notifywizard/connector.toml\`.
+4. Full guide: [LINUX_INSTALL.md](https://github.com/$repo/blob/$tag/docs/LINUX_INSTALL.md) and the
+   [wiki](https://github.com/$repo/wiki).
+
+> **Maintainers:** GitHub only creates the wiki repository once it has a page. Initialise
+> https://github.com/$repo/wiki once by creating any page before the docs sync workflow runs.
 EOF

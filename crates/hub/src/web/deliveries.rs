@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use minijinja::context;
+use minijinja::value::Serde;
 
 use crate::auth::{AuthCtx, AuthForm};
 use crate::models::*;
@@ -41,8 +42,8 @@ pub async fn list(
     for d in &list {
         let ev = state.repo.event(&ctx.ws, &d.event_ref).await?;
         rows.push(context! {
-            id => d.id, day => d.day(), status => d.status.slug(), attempts => d.attempts,
-            created_at => d.created_at, updated_at => d.updated_at, last_error => d.last_error,
+            id => &d.id, day => d.day(), status => d.status.slug(), attempts => d.attempts,
+            created_at => Serde(&d.created_at), updated_at => Serde(&d.updated_at), last_error => &d.last_error,
             destination => dests.iter().find(|x| x.id == d.destination_id).map(|x| x.name.clone()).unwrap_or_else(|| "(deleted)".into()),
             title => ev.as_ref().map(|e| e.event.title.clone()).unwrap_or_default(),
             app => ev.as_ref().map(|e| e.event.app.display_name()).unwrap_or_default(),
@@ -80,11 +81,11 @@ pub async fn detail(
         context! {
             title => e.event.title, summary => e.event.summary, app => e.event.app.display_name(),
             kind => e.event.kind.label(), severity => e.event.severity.slug(), origin => format!("{:?}", e.event.origin),
-            occurred_at => e.event.occurred_at, received_at => e.received_at, sensitive => e.event.sensitive,
+            occurred_at => Serde(e.event.occurred_at), received_at => Serde(e.received_at), sensitive => e.event.sensitive,
             fields => serde_json::to_string_pretty(&e.event.fields).unwrap_or_default(),
         }
     });
-    let events: Vec<_> = d.provider_events.iter().rev().map(|(at, m)| context! { at => at, msg => m }).collect();
+    let events: Vec<_> = d.provider_events.iter().rev().map(|(at, m)| context! { at => Serde(at), msg => m }).collect();
     ui::page(
         &state,
         &ctx,
@@ -94,8 +95,8 @@ pub async fn detail(
         context! {
             d => context! {
                 id => d.id, day => day, status => d.status.slug(), attempts => d.attempts, replays => d.replays,
-                next_attempt_at => d.next_attempt_at, last_error => d.last_error, provider_id => d.provider_id,
-                created_at => d.created_at, updated_at => d.updated_at, replayable => d.status.replayable(),
+                next_attempt_at => Serde(d.next_attempt_at), last_error => d.last_error, provider_id => d.provider_id,
+                created_at => Serde(d.created_at), updated_at => Serde(d.updated_at), replayable => d.status.replayable(),
             },
             event => event, events => events,
             destination => dest.map(|x| context! { id => x.id, name => x.name, kind => x.kind.kind_slug() }),

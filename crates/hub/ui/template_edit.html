@@ -137,7 +137,7 @@
       </div>
       {% if builtin %}</form>{% endif %}
       <iframe class="preview-frame{{ ' dark-frame' if sel.dark }}" name="preview" sandbox src="{{ preview_src }}" title="Template preview"></iframe>
-      <p class="hint">{% if builtin %}Rendered with a sample {{ "newsletter" if newsletter else sel.app_name ~ " “" ~ sel.kind_name ~ "” event" }}.{% else %}Shows the saved version until you click Preview. {% if newsletter %}Uses a sample newsletter.{% else %}Sample event: change app/event above, then Preview.{% endif %}{% endif %}</p>
+      <p class="hint">{% if builtin %}Rendered with a sample {{ "newsletter" if newsletter else sel.app_name ~ " “" ~ sel.kind_name ~ "” event" }}.{% else %}Shows the saved version until you click Preview. {% if newsletter %}Uses a sample newsletter.{% else %}Sample event: change app/event above, then Preview.{% endif %}{% endif %}{% if sel.dark %} Dark applies the email layout's own dark-mode styles.{% endif %}</p>
       {% if builtin and rendered %}
       <details>
         <summary>Rendered subject and text</summary>
@@ -153,22 +153,15 @@
     {% if not builtin %}
     <section class="card palette-card">
       <h2>Variables</h2>
-      <form method="get" action="{{ self_url }}" class="filter-bar">
-        <input type="hidden" name="app" value="{{ sel.app }}"><input type="hidden" name="kind" value="{{ sel.kind }}">
-        <div class="field"><label for="vq" class="sr-only">Filter variables</label><input id="vq" name="vq" type="search" value="{{ vq }}" placeholder="Filter, e.g. quality" maxlength="60"></div>
-        <button type="submit" class="btn btn-small">{{ m.icon("search") }}Filter</button>
-      </form>
-      <p class="hint">Click a snippet to select it, then copy. Filtering reloads the page, so save first.</p>
+      <p class="hint">Grouped by namespace; open a group to browse it. Click a snippet to select it, then copy.</p>
       <div class="palette">
         {% for g in palette %}
-        <details{% if loop.index <= 2 or vq %} open{% endif %}>
-          <summary>{{ g.title }} <span class="muted small">({{ g.vars|length }})</span></summary>
+        <details{% if g.open %} open{% endif %}>
+          <summary><code>{{ g.ns }}</code> {{ g.title }} <span class="muted small">({{ g.vars|length }})</span></summary>
           <ul>
             {% for v in g.vars %}<li><code>{{ v.code }}</code>{% if v.hint %}<span class="muted small">{{ v.hint }}</span>{% endif %}</li>{% endfor %}
           </ul>
         </details>
-        {% else %}
-        <p class="muted small">No variables match “{{ vq }}”.</p>
         {% endfor %}
         <details>
           <summary>Filters</summary>

@@ -7,7 +7,7 @@ NotifyWizard is a single Cargo workspace. Everything (hub, connector, notificati
 | Tool | Needed for |
 |---|---|
 | Rust stable **1.85+** (edition 2021) | Everything |
-| Python **3.9+** with OpenSSL (TLS 1.3) | End-to-end smoke test (standard library only) |
+| Python **3.9+** with OpenSSL (TLS 1.3) | End-to-end smoke test (standard library only; the `--apprise` run needs Python 3.10+) |
 | [zig](https://ziglang.org) + `cargo install cargo-zigbuild` | Static musl release builds |
 | `cargo-deny` | Supply-chain checks (when changing dependencies) |
 | `shellcheck` | Linting shell scripts |
@@ -73,8 +73,9 @@ shellcheck packaging/linux/install.sh scripts/build_linux_release.sh scripts/rel
 
 | Workflow | Jobs |
 |---|---|
-| `ci.yml` | `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; `cargo test --workspace --locked`; e2e (plain + `--no-build --tls`); `cargo-deny`; shellcheck |
-| `codeql.yml` | CodeQL analysis |
+| `ci.yml` | `cargo fmt --all -- --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`; `cargo test --workspace --locked`; e2e (plain with `--apprise` + `--no-build --tls`); `cargo-deny`; shellcheck |
+| `codeql.yml` | CodeQL analysis (Rust and Actions); `.github/codeql/codeql-config.yml` ignores test code, `fuzz/` and `scripts/` |
+| `fuzz.yml` | *(v0.2.1)* Weekly (and manual) cargo-fuzz run of each target, 60 s by default; crash artifacts are uploaded |
 | `dependency-review.yml` | Dependency review on pull requests |
 | `scorecard.yml` | OpenSSF Scorecard |
 | `release.yml` | Tagged releases (see below) |
@@ -105,6 +106,23 @@ python3 scripts/e2e_smoke.py --tls           # hub with NOTIFYWIZARD_TLS=interna
 python3 scripts/e2e_smoke.py --no-build      # reuse an existing build
 python3 scripts/e2e_smoke.py --bin ./notifywizard-linux-x86_64   # test a prebuilt binary (implies --no-build)
 python3 scripts/e2e_smoke.py --keep          # keep data and logs for inspection
+python3 scripts/e2e_smoke.py --apprise       # also send through the real Python apprise library
+```
+
+`--apprise` *(v0.2.1)* creates an "Other app" source with the Apprise and ntfy ingest enabled. It then sends through the Python `apprise` library: `apprise://` (API v2 and v1), `apprise://…?method=json`, `json://…/notify/KEY` and `ntfy://…?auth=token`. Each must be accepted and delivered. CI installs the pinned library with hashes:
+
+```bash
+python3 -m venv .e2e-venv && .e2e-venv/bin/pip install --require-hashes -r scripts/requirements-e2e.txt
+.e2e-venv/bin/python scripts/e2e_smoke.py --apprise
+```
+
+### Fuzzing
+
+*v0.2.1.* `fuzz/` is a separate cargo-fuzz crate (excluded from the workspace, nightly only) with the targets `apprise_ingest`, `apprise_url`, `ntfy_parse` and `template_render`:
+
+```bash
+cargo install cargo-fuzz
+cargo +nightly fuzz run ntfy_parse -- -max_total_time=60
 ```
 
 Scratch data lives in a temporary directory under `<target dir>/e2e-smoke/`.

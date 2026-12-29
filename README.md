@@ -24,16 +24,17 @@ Turn Sonarr, Radarr, Lidarr, Prowlarr, Seerr and friends into rich, templated no
 
 | | |
 |---|---|
-| 🔌 **18 apps out of the box** | Sonarr, Radarr, Lidarr, Prowlarr, Whisparr (v2 / Eros), Seerr/Overseerr/Jellyseerr, Ombi, Unpackerr, Audiobookshelf, Bazarr, Shelfmark, Recyclarr, BookOrbit, plus **new in v0.2.0**: qBittorrent, Soulseek (slskd), JDownloader and Questarr. Any other app can push to the Apprise or **ntfy-compatible** ingest. |
-| 📰 **Newsletters** | Scheduled daily, weekly or monthly digests of what's new and coming soon, read straight from the Sonarr, Radarr, Lidarr, Audiobookshelf, BookOrbit and Shelfmark APIs. Choose per-app sections and categories and one of four templates. |
+| 🔌 **18 apps out of the box** | Sonarr, Radarr, Lidarr, Prowlarr, Whisparr (v2 / Eros), Seerr/Overseerr/Jellyseerr, Ombi, Unpackerr, Audiobookshelf, Bazarr, Shelfmark, Recyclarr, BookOrbit, plus **new in v0.2.0**: qBittorrent (API key or login), Soulseek (slskd), JDownloader and Questarr. Integrations not yet verified on all versions are marked **Beta**. |
+| 📥 **Drop-in ingest** | Any other app can push with current Apprise (`apprise://host:8090/KEY`, `json://`, `ntfy://KEY@host:8090/topic?auth=token`) or any ntfy client pointed at `http://host:8090`. Webhooks can be **HMAC-signed**, and the source page shows copy-ready URLs plus accepted/rejected counts with the last rejection reason. |
+| 📰 **Newsletters** | Scheduled daily, weekly or monthly digests of what's new and coming soon, read straight from the Sonarr, Radarr, Lidarr, Audiobookshelf, BookOrbit, Shelfmark and Questarr (new and upcoming games) APIs. Choose per-app sections and categories and one of four templates. |
 | 📣 **214 notification services** | `apprise-rs` is a native Rust port of every network-capable [Apprise](https://github.com/caronc/apprise) plugin: Discord, Telegram, Slack, Teams, Matrix, ntfy, Gotify, Pushover, email, SMS gateways, MQTT and more. A built-in **URL builder** creates the URL for any of them. |
 | ✉️ **Resend email** | Modern, responsive, dark-mode-aware HTML email with idempotency keys and signed delivery, bounce and complaint webhooks. Newsletters can go out as Resend audience broadcasts. |
-| 🎨 **App-specific templates** | Built-in templates for every app and event, with original app icons and colours. The tabbed editor has a variable palette, version history and a live preview in light or dark mail clients. |
+| 🎨 **App-specific templates** | Built-in templates for every app and event, with original app icons and colours. The tabbed editor has a grouped variable palette, version history, and a live preview that renders the email's real light and dark-mode styles. |
 | 🖥️ **Modern, JavaScript-free web UI** | A redesigned dashboard with app health at a glance, a visual rule builder (keywords, quiet hours, throttling, "test rule"), deliveries with retry and replay, an audit log, members and SSO. Works on phones too. |
 | 🩺 **Health checks** | The connector reads each app's health API (Servarr health, Seerr/Bazarr status, qBittorrent disk space, slskd connection…) and shows badges in the UI. |
 | 🔐 **Encrypted object store database** | Every record is encrypted with AES-256-GCM under rotatable master keys. App API keys are sealed to the connector, so the hub never sees them. |
 | 🔒 **Built-in hardened HTTPS** | rustls with aws-lc-rs: TLS 1.3 only, post-quantum `X25519MLKEM768`, HTTP/2 and HSTS. Certificates come from an internal name-constrained CA, Let's Encrypt (ACME) or your own files. |
-| 📦 **One static executable** | `notifywizard` for Linux x86_64 and aarch64 (musl), with no runtime dependencies. Ships with a hardened systemd installer and signed build provenance. |
+| 📦 **One static executable** | `notifywizard` for Linux x86_64 and aarch64 (musl), with no runtime dependencies. Ships with a hardened systemd installer, signed build provenance and a read-only `notifywizard doctor` configuration check. |
 
 ## 📸 Screenshots
 
@@ -80,7 +81,7 @@ The **connector** sits next to your apps and only ever makes outbound connection
 
 ```bash
 # 1. Download the release for your architecture and verify it
-VER=0.2.0; ARCH=$(uname -m)
+VER=0.2.1; ARCH=$(uname -m)
 curl -LO https://github.com/mrhass2319/NotifyWizard/releases/download/v$VER/notifywizard-$VER-linux-$ARCH.tar.gz
 curl -LO https://github.com/mrhass2319/NotifyWizard/releases/download/v$VER/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
@@ -107,6 +108,7 @@ notifywizard connector --config FILE   LAN agent that receives webhooks / polls 
 notifywizard genkey [kid]              new master key (kid:base64)
 notifywizard gentoken                  random token (setup token, …)
 notifywizard rekey <store-dir>         re-encrypt a store under the primary key
+notifywizard doctor [--connector FILE] read-only configuration check (✔/⚠/✖)
 notifywizard version | help
 ```
 
@@ -165,15 +167,15 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and coding standards.
 ## ⚠️ Known limitations
 
 - App support has been checked against upstream source code and API specifications, not against every live app version. Whisparr Eros, Unpackerr `/api/history`, and the BookOrbit/Shelfmark payload shapes are assumptions.
-- New in v0.2.0, also unverified against live instances:
-  - The JDownloader `queryPackages` query is sent as a JSON-array body.
-  - Questarr download failures are inferred from game status changes (`downloading → wanted`).
+- Also unverified against live instances (JDownloader, Questarr, BookOrbit, Shelfmark and slskd are marked **Beta**):
+  - The qBittorrent API key (qBittorrent 5.2+) is sent as a `Bearer` token.
+  - Without its signed webhooks, Questarr download failures are inferred from game status changes (`downloading → wanted`).
   - BookOrbit newsletters read `/api/v1/books`.
   - The shape of Shelfmark's `/api/status` is assumed.
   - Sonarr/Radarr/Lidarr newsletters use `history/since` filtered by an `eventType` name.
   See the [per-app notes](docs/wiki/Connecting-Apps.md#api-assumptions).
-- The template editor's dark preview only approximates a dark-mode mail client (it inverts colours). The variable filter reloads the page, because the UI has no JavaScript.
-- The qBittorrent source form still shows webhook and Apprise toggles that don't apply to it.
+- BookOrbit request events need an API key with the `book_request_access` permission. Without it, only a health warning is shown.
+- Some mail clients (Gmail, Outlook) apply their own dark-mode changes, so they can differ from the editor's dark preview.
 - `apprise-rs` does not port the desktop, OS, printer or USB plugins, and it doesn't support attachments. Tier-2 services are contract-tested against mocks.
 - ACME (Let's Encrypt) issuance is implemented but has not been exercised against a live CA in CI.
 - Storage is the local filesystem only, so run one hub instance per data directory.

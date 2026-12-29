@@ -59,7 +59,8 @@ pub fn sanitize_error(e: &adapters::AdapterError) -> String {
     match e {
         Unsupported(_) => "not supported for this app".into(),
         Malformed(_) => "upstream returned an unexpected response".into(),
-        Unauthorized => "upstream authentication failed".into(),
+        // These Display texts are fixed or carry an already-sanitized upstream reason.
+        Unauthorized | Forbidden(_) | LoginBackoff { .. } | ApiKeyExpired => e.to_string(),
         Unreachable(_) => "upstream unreachable".into(),
         Status(code) => format!("upstream returned status {code}"),
     }
@@ -349,7 +350,7 @@ mod tests {
         let sources = source(&server.uri(), AppKind::Radarr);
         let src = sources.get("s1").cloned().unwrap_or_else(|| panic!("source"));
         let report = collect(&src, &job("j", "s1"), Duration::from_secs(10)).await;
-        assert_eq!(report.error.as_deref(), Some("upstream authentication failed"));
+        assert_eq!(report.error.as_deref(), Some("upstream authentication failed (check the API key / credentials)"));
 
         let sources = source("http://127.0.0.1:1", AppKind::Bazarr);
         let src = sources.get("s1").cloned().unwrap_or_else(|| panic!("source"));

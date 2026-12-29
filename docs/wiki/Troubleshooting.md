@@ -1,10 +1,24 @@
 # Troubleshooting
 
-Start with the logs; most errors are self-explanatory and name the offending setting.
+Start with the logs, which usually name the offending setting, and with [`notifywizard doctor`](#doctor) *(v0.2.1)*.
 
 ```bash
 journalctl -u notifywizard-hub -u notifywizard-connector -n 200 --no-pager
 ```
+
+## Doctor
+
+`notifywizard doctor` (hub) and `notifywizard doctor --connector /etc/notifywizard/connector.toml` check the configuration read-only. They print ✔/⚠/✖ per item and exit non-zero on any ✖. See [Operations → Doctor](Operations#doctor) for the full command lines and the list of checks.
+
+| Doctor line | Fix |
+|---|---|
+| `✖ master key` | Pass the key file: `sudo NOTIFYWIZARD_MASTER_KEYS_FILE=/etc/notifywizard/<role>.keys notifywizard doctor …` |
+| `✖ configuration` | The message names the bad `NOTIFYWIZARD_*` variable; see the start-up table below |
+| `⚠ config keys: unknown key(s)` | Typo in `connector.toml` (the connector refuses unknown keys at start) |
+| `⚠ listen address` (loopback-only) | Apps on other hosts or in Docker can't reach it; use `listen = "0.0.0.0:8090"` |
+| `✖ hub reachable` | DNS, firewall or certificate problem between connector and hub. Check `hub_url` and `hub_ca` / `hub_ca_file` |
+| `✖ store dir` | `chmod 700` the connector store directory and check its owner (`notifywizard`) |
+| `⚠ … certificate: certificate expires in N day(s)` | The `files`-mode certificate expires within 14 days; renew it |
 
 ## Hub start-up
 
@@ -21,7 +35,8 @@ journalctl -u notifywizard-hub -u notifywizard-connector -n 200 --no-pager
 | `invalid TLS name … wildcards are not supported` | Remove wildcards from `NOTIFYWIZARD_TLS_NAMES` |
 | `NOTIFYWIZARD_SETUP_TOKEN must be at least 16 characters` | Generate one: `notifywizard gentoken` |
 | `Permission denied` binding :443 or :80 | Add `CAP_NET_BIND_SERVICE` via `systemctl edit` ([HTTPS and TLS](HTTPS-and-TLS#lets-encrypt-acme)) or use 8443 |
-| `… is readable by group/others` / `must not be accessible by group/others (chmod 600)` | `chmod 600` the key file, TLS key, or `--env-file` you passed |
+| `… is readable by group/others` / `must not be accessible by group/others (chmod 600)` | `chmod 600` the key file or TLS key |
+| `… is writable by group or accessible by others (mode …); run: chmod 600 …` | The `--env-file` you passed. Since v0.2.1, `0600` and `0640` (group-read, as `install.sh` sets for `root:notifywizard`) are accepted |
 | `store is locked by another process` | Another hub/connector or a `rekey` uses the same data directory; stop it |
 | `unknown master key id …` | Wrong or missing key file for this data directory; restore the matching `*.keys` |
 | `… is not a NotifyWizard store (no store.meta)` (rekey) | Wrong directory; connector stores are in `<data_dir>/store` |
@@ -68,7 +83,7 @@ journalctl -u notifywizard-hub -u notifywizard-connector -n 200 --no-pager
 
 | Symptom | Cause and fix |
 |---|---|
-| *Arr **Test** returns 401 | Wrong username/password; copy them again from the source page |
+| *Arr **Test** returns 401 | Wrong username/password; copy them again from the source page. If the source has a **webhook HMAC secret**, remove it: the *Arr apps cannot sign requests |
 | *Arr **Test** returns 429 | Too many failed auth attempts from that IP; wait, then fix credentials |
 | *Arr **Test** times out | App cannot reach `<connector>:8090`. Check `listen = "0.0.0.0:8090"`, firewall, and Docker networking (use the host LAN IP or `172.17.0.1`, not `127.0.0.1`) |
 | *Arr rejects `https://` connector URL | .NET certificate validation: import `listener-ca.pem` or set *Certificate Validation* to *Disabled for Local Addresses* |
@@ -76,12 +91,57 @@ journalctl -u notifywizard-hub -u notifywizard-connector -n 200 --no-pager
 | Polling errors on the source page | Base URL must be reachable **from the connector**; check the API key; responses must be JSON |
 | Same event appears twice | Should not happen (dedup); if it does with webhook + polling, please report with app and event type |
 | Poll error `upstream unreachable` / `upstream returned status N` / `upstream authentication failed` / `upstream returned an unexpected response` | Since v0.2.0 the connector sanitizes errors before they reach the hub, so no URLs or secrets are shown. Check the base URL, credentials and that the API answers JSON. The connector log (`journalctl -u notifywizard-connector`) has the details. |
+| Poll error `upstream authentication failed (check the API key / credentials)` | **401**: the key or login is wrong or expired. Paste the API key (or login) again. See [below](#authentication-failed-vs-access-denied) |
+| Poll error `access denied by upstream: <reason>` (**access denied** badge) | **403**: the credentials were accepted but lack a permission. See [below](#authentication-failed-vs-access-denied) |
+| Poll error `login failed recently; waiting before retrying to avoid an IP ban …` | qBittorrent login paused for 15 minutes; see [below](#qbittorrent-login-paused-or-ip-banned) |
+| Health warning `API key lacks book_request_access permission; book requests are not monitored` | BookOrbit: give the API key the `book_request_access` permission. Polling continues meanwhile. Shelfmark shows a similar warning for `requests` |
 | Poll error `invalid source configuration` | The source settings could not be applied on the connector (e.g. a bad base URL). Edit and save the source again. |
-| "Polling qBittorrent needs the WebUI username and password." | Enter the WebUI login under **Application login** on the source |
+| "Polling qBittorrent needs an API key (qBittorrent 5.2+) or the WebUI username and password." | Paste the qBittorrent API key, or enter the WebUI login under **Application login** |
+| "… does not send webhooks, so a webhook HMAC secret does not apply." | Leave the HMAC secret empty for apps without webhooks |
+| Questarr webhook test fails with 401 (`invalid signature`) | The source needs the **same** HMAC secret as the Questarr webhook (either side may generate it), and **Receive webhooks** must be on. Questarr sends no Basic auth. Check that both clocks are in sync: `X-Questarr-Timestamp` must be within ±5 minutes |
+| Questarr health: "The Questarr API key has expired / expires in N days" | Create a new key in Questarr (*Settings → Connections → API Keys*) and paste it into the source |
+| Questarr health: "… has the 'requests' scope and cannot read the library" | Use a key with the `read` (or `all`) scope; library events and newsletters need it |
+| Webhook returns 401, reason `invalid signature` | The source has an HMAC secret: sign the exact raw body. See [Signed webhooks](Connecting-Apps#signed-webhooks-hmac) |
+| JDownloader poll error `upstream returned status 500` (v0.2.0) | Fixed in v0.2.1: `queryPackages` now sends `{"params": […]}`. Upgrade the connector |
+| Apprise reports **"Page not found"** / HTTP 404 with `apprise://` | Current Apprise uses API v2 (`POST /notify` with `X-Apprise-Config-ID`), which connectors before v0.2.1 don't have. Upgrade the connector. As a stop-gap for old connectors (or very old Apprise clients), append `?version=1`. On v0.2.1, a 404 means an unknown key or **Accept Apprise-compatible notifications** is off (reason `apprise ingest disabled`) |
+| Apprise `json://` posts are rejected with 400 | Use `json://<connector>/notify/<ingest_key>`. The `message` field is accepted since v0.2.1 |
 | Health badge *unreachable* or *no report yet* | Health checks need polling enabled and run at most every 5 minutes; see [health checks](Connecting-Apps#health-checks) |
-| ntfy publish returns 401 | Missing or wrong ingest key, or **Accept ntfy publishes** is off for the source. Send the key as `Authorization: Bearer <key>` |
+| ntfy publish returns 401 | Missing or wrong ingest key, or **Accept ntfy publishes** is off for the source (reason `ntfy ingest disabled`). Send the key as `Authorization: Bearer <key>`, or use `ntfy://KEY@<connector>/<topic>?auth=token` from Apprise |
+| ntfy app gets 404 with server `http://<connector>:8090` (v0.2.0) | Connectors before v0.2.1 only served `/ntfy/…`. Upgrade, or set the server URL to `http://<connector>:8090/ntfy` |
 | ntfy publish returns 400 `credentials in the URL are not accepted` | Don't use `?auth=`; use the `Authorization` header. See [ntfy-compatible Ingest](ntfy-Ingest) |
 | ntfy publish returns 400 `invalid topic` | Topics must be 1–64 characters of `A-Z a-z 0-9 _ -` |
+
+### Authentication failed vs access denied
+
+| Error | HTTP | Meaning | Fix |
+|---|---|---|---|
+| `upstream authentication failed (check the API key / credentials)` | 401 (or a rejected login) | The app did not accept the key or login at all | Copy the API key (or username/password) again and save the source |
+| `access denied by upstream: <reason>` | 403 | The app accepted the credentials, but they lack a permission | Give the key or user the permission named in `<reason>` (for example a read-only key without access to one endpoint), or use a key with more rights |
+
+The `<reason>` is a short excerpt of the app's own error: at most 160 characters, with URLs, e-mail addresses and token-like words replaced by `[redacted]`. BookOrbit and Shelfmark don't fail on a 403 from their optional requests endpoint. They show a health warning instead.
+
+### qBittorrent login paused or IP banned
+
+qBittorrent bans a client IP after repeated failed WebUI logins (*Tools → Options → Web UI → Ban client after consecutive failures*). After a failed login, the connector stops logging in for that source for **15 minutes**, so a wrong password does not lead to a ban.
+
+- To fix it, enter the correct login, or switch to an **API key** (qBittorrent 5.2+), which needs no login. Saving new credentials ends the pause.
+- If the connector's IP is already banned, unban it in qBittorrent (or restart qBittorrent), then fix the credentials.
+
+### Ingest diagnostics
+
+*v0.2.1.* The **Ingest** column in **Connections** and the **Ingest diagnostics** panel on the source page show how many webhook, Apprise and ntfy requests were accepted and rejected, with the time and reason of the last rejection. The counters reset when the connector restarts.
+
+| Last rejection reason | Fix |
+|---|---|
+| `webhook disabled` / `apprise ingest disabled` / `ntfy ingest disabled` / `source disabled` | Enable the input (or the source) on the source page |
+| `webhooks not supported for this app` | Use the app's supported input (see [Supported applications](Connecting-Apps#supported-applications)) |
+| `invalid signature` | HMAC secret set but the signature is missing or wrong |
+| `invalid payload` / `empty body` / `unsupported content type` | The sender's body format; check the app's notification settings |
+| `payload too large` | Webhook/ntfy bodies are limited to 1 MiB, Apprise JSON/form to 64 KiB, multipart to 1 MiB |
+| `invalid topic` | ntfy topics must be 1–64 characters of `A-Z a-z 0-9 _ -` |
+| `method not allowed` | Use `POST` (or `PUT` for ntfy topics) |
+
+Requests that can't be tied to a source (an **unknown ingest key**, unknown source id or bad webhook credentials) are counted per connector instead. A warning shows under the connector in **Connections** (and on its sources' pages): "N requests used an unknown ingest key — check the key in the sending app." Usually an app still has an old key after you replaced it.
 
 ## Destinations and delivery
 

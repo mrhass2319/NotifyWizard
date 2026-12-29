@@ -315,8 +315,9 @@ ol.steps.checklist { list-style: none; padding: 0; counter-reset: step; display:
 .feed .feed-meta { color: var(--muted); font-size: .8rem; }
 pre.code, .code, .code-block { background: rgba(0, 0, 0, .3); border: 1px solid var(--border); border-radius: var(--radius); padding: .8rem .95rem; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: .86rem; }
 @media (prefers-color-scheme: light) { pre.code, .code, .code-block { background: var(--surface-2); } }
-.preview-frame { width: 100%; min-height: 520px; border: 1px solid var(--border); border-radius: var(--radius); background: #fff; display: block; }
-.preview-frame.dark-frame { background: #0b0b0f; }
+/* The iframe's used color-scheme drives prefers-color-scheme inside the sandboxed preview. */
+.preview-frame { width: 100%; min-height: 520px; border: 1px solid var(--border); border-radius: var(--radius); background: #fff; display: block; color-scheme: light; }
+.preview-frame.dark-frame { background: #0b1020; color-scheme: dark; }
 .history-row { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .45rem 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .quick-actions { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: .6rem; }
 .quick-actions .btn { justify-content: flex-start; }
@@ -436,3 +437,18 @@ body.public { display: grid; place-items: center; min-height: 100vh; padding: 1.
 .center { text-align: center; }
 a.strong, .strong { font-weight: 650; }
 .member { display: inline-flex; align-items: center; gap: .6rem; }
+
+/* Beta integrations, copy-ready values and ingest diagnostics. */
+.badge-beta { background: rgba(167, 139, 250, .16); color: #c4b5fd; border-color: rgba(167, 139, 250, .3); text-transform: uppercase; letter-spacing: .04em; font-size: .66rem; cursor: help; }
+@media (prefers-color-scheme: light) { .badge-beta { color: #6d28d9; } }
+code.copy { display: block; user-select: all; -webkit-user-select: all; cursor: text; overflow-wrap: anywhere; padding: .45rem .6rem; border: 1px solid var(--border); background: var(--surface-2); }
+.copy-list { margin: 0; }
+.copy-list dt { font-weight: 600; font-size: .86rem; margin-top: .7rem; }
+.copy-list dd { margin: .25rem 0 0; }
+.copy-list dd .help { display: block; margin: .25rem 0 0; }
+.diag { display: grid; grid-template-columns: max-content 1fr; gap: .2rem .9rem; margin: .4rem 0; font-size: .88rem; }
+.diag dt { color: var(--muted); }
+.diag dd { margin: 0; overflow-wrap: anywhere; }
+.field-static { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin: 0 0 .9rem; }
+.field-static .label { font-weight: 600; }
+.palette summary code { background: none; padding: 0; }

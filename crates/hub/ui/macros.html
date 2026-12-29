@@ -76,3 +76,5 @@
 {% endmacro %}
 
 {% macro back(href, label) %}<a class="back" href="{{ href }}"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-arrow-left"></use></svg>{{ label }}</a>{% endmacro %}
+
+{% macro beta(hint="API mapping not yet verified on all versions") %}<span class="badge badge-beta badge-plain" title="{{ hint }}">Beta<span class="sr-only">: {{ hint }}</span></span>{% endmacro %}

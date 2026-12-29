@@ -351,7 +351,7 @@ fn find_service(id: &str) -> Option<&'static ServiceInfo> {
 
 fn service_card(s: &ServiceInfo) -> Value {
     context! {
-        id => s.id, name => s.name, schemas => s.schemas, tier => s.tier,
+        id => s.id, name => s.name, schemas => s.schemas.to_vec(), tier => s.tier,
         markdown => s.supports_markdown, html => s.supports_html,
     }
 }
@@ -439,14 +439,14 @@ async fn render_service(state: &AppState, ctx: &AuthCtx, headers: &HeaderMap, d:
         "url_builder",
         context! {
             s => context! {
-                id => d.svc.id, name => d.svc.name, schemas => d.svc.schemas, docs_url => d.svc.docs_url,
+                id => d.svc.id, name => d.svc.name, schemas => d.svc.schemas.to_vec(), docs_url => d.svc.docs_url,
                 tier => d.svc.tier, markdown => d.svc.supports_markdown, html => d.svc.supports_html,
                 example => d.svc.example, max_body => d.svc.max_body_len,
             },
             fields => fields, schema => schema, format => d.input.format, overflow => d.input.overflow,
             extra => d.input.extra, formats => FORMATS, overflows => OVERFLOWS,
             format_error => err_for("format"), overflow_error => err_for("overflow"), extra_error => err_for("extra"),
-            general_errors => general, notice => d.notice, result => d.result, paste_error => d.paste_error,
+            general_errors => general, notice => d.notice, result => d.result, paste_error => &d.paste_error,
             max_field => MAX_FIELD,
         },
     )

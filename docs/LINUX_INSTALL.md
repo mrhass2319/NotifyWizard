@@ -8,10 +8,11 @@ notifywizard connector --config FILE  # LAN agent that receives webhooks / polls
 notifywizard genkey [kid]             # new master key (kid:base64)
 notifywizard gentoken                 # random token (setup token etc.)
 notifywizard rekey <store-dir>        # re-encrypt a store under the primary key
+notifywizard doctor [--connector FILE] # read-only configuration check (v0.2.1)
 notifywizard version | help
 ```
 
-Any subcommand also accepts `--env-file <path>`. The file must be `chmod 600`, and variables already set in the environment take precedence.
+Any subcommand also accepts `--env-file <path>`. The file must not be group-writable or accessible by others (`0600`, or `0640` since v0.2.1), and variables already set in the environment take precedence.
 
 The binaries are statically linked against musl and include their own TLS root certificates. They have **no runtime dependencies** and run on any Linux distribution with kernel 3.2 or newer.
 
@@ -32,13 +33,13 @@ The release archive is `notifywizard-<version>-linux-<arch>.tar.gz`. It contains
 
 ```bash
 # from your workstation
-scp dist/notifywizard-0.2.0-linux-x86_64.tar.gz dist/SHA256SUMS user@server:/tmp/
+scp dist/notifywizard-0.2.1-linux-x86_64.tar.gz dist/SHA256SUMS user@server:/tmp/
 
 # on the server
 cd /tmp
 sha256sum -c --ignore-missing SHA256SUMS        # must print: OK
-tar xzf notifywizard-0.2.0-linux-x86_64.tar.gz
-cd notifywizard-0.2.0-linux-x86_64
+tar xzf notifywizard-0.2.1-linux-x86_64.tar.gz
+cd notifywizard-0.2.1-linux-x86_64
 ./notifywizard-linux-x86_64 version               # sanity check
 ```
 
@@ -226,7 +227,8 @@ Go to **Connections → Add source**, choose the app type and connector, and ent
 | Seerr / Overseerr / Jellyseerr | *Settings → Notifications → Webhook* | Same URL. Authorization header `Basic <base64 user:pass>`; keep the default JSON payload. |
 | Ombi | *Settings → Notifications → Webhook* | Base URL as above; application token = webhook password. |
 | Unpackerr | `unpackerr.conf` | `[[webhook]] url = "http://USER:PASS@<connector-ip>:8090/hooks/<source_id>"` |
-| Audiobookshelf, Bazarr, Shelfmark, Recyclarr | the app's Apprise setting | Apprise API URL `http://<connector-ip>:8090/notify/<ingest_key>` (or `apprise://<connector-ip>:8090/<ingest_key>`) |
+| Audiobookshelf, Bazarr, Shelfmark, Recyclarr | the app's Apprise setting | Apprise API URL `http://<connector-ip>:8090/notify/<ingest_key>` (or `apprise://<connector-ip>:8090/<ingest_key>`, `json://<connector-ip>:8090/notify/<ingest_key>`) |
+| ntfy-capable apps and scripts | the app's ntfy setting | Server `http://<connector-ip>:8090` (or `…:8090/ntfy`), any topic, access token = ingest key. From Apprise: `ntfy://<ingest_key>@<connector-ip>:8090/<topic>?auth=token` |
 | Others (polling only) | none | Base URL and API key are enough; the connector polls them. |
 
 If the apps run in Docker on the same host, `<connector-ip>` is the host's LAN IP or the Docker bridge gateway (usually `172.17.0.1`), **not** `127.0.0.1`.
@@ -276,6 +278,22 @@ sudo ufw allow from 192.168.1.0/24 to any port 8090 proto tcp
 | Key rotation | 1) `notifywizard genkey hub2`; 2) put it **first** in `hub.keys` with the old key after it on the same line, comma-separated: `hub2:…,hub1:…`; 3) `systemctl stop notifywizard-hub`; 4) `sudo NOTIFYWIZARD_MASTER_KEYS_FILE=/etc/notifywizard/hub.keys notifywizard rekey /var/lib/notifywizard/hub`; 5) remove `hub1` from the file; 6) start the service. The connector works the same way, using the store dir `/var/lib/notifywizard/connector/store`. |
 | Revoke a connector | **Connections → Revoke**. Then enroll it again with a new token, wiping `/var/lib/notifywizard/connector` first. |
 | Uninstall | `sudo ./install.sh --uninstall` (keeps config and data); then `sudo rm -rf /etc/notifywizard /var/lib/notifywizard && sudo userdel notifywizard` |
+
+### Upgrading to 0.2.1
+
+1. Download and verify the 0.2.1 tarball (§2) and replace the binary on **every** host, or re-run `sudo ./install.sh` from the new tarball, exactly as for 0.2.0 below.
+2. Restart both roles: `sudo systemctl restart notifywizard-hub notifywizard-connector`.
+3. Check the configuration with the new read-only `doctor` command:
+
+   ```bash
+   sudo NOTIFYWIZARD_MASTER_KEYS_FILE=/etc/notifywizard/hub.keys notifywizard doctor --env-file /etc/notifywizard/hub.env
+   sudo NOTIFYWIZARD_MASTER_KEYS_FILE=/etc/notifywizard/connector.keys notifywizard doctor --connector /etc/notifywizard/connector.toml
+   ```
+
+- **No data migration**, and **no new environment variables or `connector.toml` keys**. The optional webhook HMAC secret and the ingest counters get defaults when an existing store is read.
+- **Upgrade the hub and every connector.** The new routes (Apprise API v2 `POST /notify` and ntfy at `/` and `/<topic>`), HMAC checks and ingest diagnostics run on the connector. They use the existing port 8090. An older connector does not check webhook signatures.
+- `--env-file` now also accepts `0640` files (`root:notifywizard`, as `install.sh` creates them). Files that are group-writable or accessible by others are still refused.
+- If an app was set up with `apprise://…?version=1` as a workaround, you can drop `?version=1` now.
 
 ### Upgrading to 0.2.0
 

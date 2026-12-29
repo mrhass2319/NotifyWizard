@@ -108,6 +108,7 @@ pub fn spec_for(src: &ActiveSource) -> anyhow::Result<adapters::SourceSpec> {
         api_key: src.secrets.api_key.clone(),
         username: src.secrets.username.clone(),
         password: src.secrets.password.clone(),
+        webhook_enabled: src.cfg.webhook_enabled,
     })
 }
 
@@ -126,7 +127,8 @@ pub async fn poll_once(
     match adapters::poll(client, spec, &mut next).await {
         Ok(mut result) => {
             result.status.reachable = true;
-            result.status.health = health.refresh(client, spec).await.to_vec();
+            // Keep adapter poll warnings (e.g. missing permissions) alongside the health checks.
+            result.status.health.extend_from_slice(health.refresh(client, spec).await);
             let count = result.events.len();
             if let Err(e) = sink.enqueue(result.events).await {
                 tracing::error!(source_id = %spec.id, error = %e, "failed to queue polled events; will retry next cycle");

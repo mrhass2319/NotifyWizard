@@ -12,7 +12,7 @@ use crate::event::{minute_bucket, put, safe_https_url, short_hash, truncate, Eve
 /// Max tags kept from one message.
 const MAX_TAGS: usize = 10;
 
-/// One ntfy publish (`{topic, message, title, priority, tags, click, markdown}`).
+/// One ntfy publish (`{topic, message, title, priority, tags, click, icon, markdown}`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
 pub struct NtfyMessage {
@@ -23,6 +23,8 @@ pub struct NtfyMessage {
     pub priority: Option<u8>,
     pub tags: Vec<String>,
     pub click: Option<String>,
+    /// Notification icon URL (kept only when it is a public https URL).
+    pub icon: Option<String>,
     pub markdown: bool,
 }
 
@@ -46,6 +48,102 @@ pub fn parse_priority(raw: &str) -> Option<u8> {
 /// Comma-separated tags, trimmed, bounded.
 pub fn parse_tags(raw: &str) -> Vec<String> {
     raw.split(',').map(str::trim).filter(|t| !t.is_empty()).take(MAX_TAGS).map(|t| truncate(t, 64)).collect()
+}
+
+/// Decode RFC 2047 encoded words (`=?UTF-8?B?...?=`, `=?UTF-8?Q?...?=`, case-insensitive)
+/// as used by ntfy clients for non-ASCII header values. Unsupported charsets and
+/// malformed words are left unchanged; whitespace between adjacent encoded words is dropped.
+pub fn decode_header(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    let mut pending_ws: Option<&str> = None;
+    let mut prev_encoded = false;
+    while !rest.is_empty() {
+        if let Some((decoded, used)) = encoded_word(rest) {
+            if let Some(ws) = pending_ws.take() {
+                if !prev_encoded {
+                    out.push_str(ws);
+                }
+            }
+            out.push_str(&decoded);
+            rest = &rest[used..];
+            prev_encoded = true;
+            continue;
+        }
+        let ws_len = rest.len() - rest.trim_start_matches([' ', '\t', '\r', '\n']).len();
+        if ws_len > 0 {
+            if let Some(ws) = pending_ws.take() {
+                out.push_str(ws);
+            }
+            pending_ws = Some(&rest[..ws_len]);
+            rest = &rest[ws_len..];
+            continue;
+        }
+        if let Some(ws) = pending_ws.take() {
+            out.push_str(ws);
+        }
+        let ch_len = rest.chars().next().map_or(1, char::len_utf8);
+        out.push_str(&rest[..ch_len]);
+        rest = &rest[ch_len..];
+        prev_encoded = false;
+    }
+    if let Some(ws) = pending_ws {
+        out.push_str(ws);
+    }
+    out
+}
+
+/// Decode one encoded word at the start of `s`, returning the text and bytes consumed.
+fn encoded_word(s: &str) -> Option<(String, usize)> {
+    let inner = s.strip_prefix("=?")?;
+    let (charset_raw, after) = inner.split_once('?')?;
+    let (enc, after) = after.split_once('?')?;
+    let end = after.find("?=")?;
+    let text = &after[..end];
+    if charset_raw.is_empty() || enc.len() != 1 || text.contains(char::is_whitespace) {
+        return None;
+    }
+    // RFC 2231 language suffix: `UTF-8*en`.
+    let charset = charset_raw.split('*').next().unwrap_or_default().to_ascii_lowercase();
+    let bytes = match enc.as_bytes()[0].to_ascii_uppercase() {
+        b'B' => {
+            use base64::Engine;
+            base64::engine::general_purpose::STANDARD
+                .decode(text)
+                .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(text.trim_end_matches('=')))
+                .ok()?
+        }
+        b'Q' => decode_q(text)?,
+        _ => return None,
+    };
+    let decoded = match charset.as_str() {
+        "utf-8" | "utf8" | "us-ascii" | "ascii" => String::from_utf8(bytes).ok()?,
+        "iso-8859-1" | "latin1" | "latin-1" => bytes.iter().map(|b| char::from(*b)).collect(),
+        _ => return None,
+    };
+    // `=?` charset `?` enc `?` text `?=`
+    let consumed = 2 + charset_raw.len() + 1 + enc.len() + 1 + end + 2;
+    Some((decoded, consumed))
+}
+
+fn decode_q(text: &str) -> Option<Vec<u8>> {
+    let raw = text.as_bytes();
+    let mut out = Vec::with_capacity(raw.len());
+    let mut i = 0;
+    while i < raw.len() {
+        match raw[i] {
+            b'_' => out.push(b' '),
+            b'=' => {
+                let hex = raw.get(i + 1..i + 3)?;
+                let hex = std::str::from_utf8(hex).ok()?;
+                out.push(u8::from_str_radix(hex, 16).ok()?);
+                i += 2;
+            }
+            b => out.push(b),
+        }
+        i += 1;
+    }
+    Some(out)
 }
 
 /// `yes|true|1` (ntfy's boolean headers).
@@ -109,6 +207,7 @@ pub fn from_ntfy(app: AppKind, source_id: &str, msg: &NtfyMessage) -> Normalized
     }
     put(&mut fields, "priority", msg.priority);
     put(&mut fields, "link", msg.click.as_deref().and_then(safe_https_url));
+    put(&mut fields, "icon", msg.icon.as_deref().and_then(safe_https_url));
     let mut ev = ctx.event(kind, &format!("ntfy:{hash}"), now, shown_title, truncate(body, 1000), fields);
     ev.severity = match detected {
         Some(k) => k.default_severity().max(severity(msg)),
@@ -132,6 +231,20 @@ mod tests {
         assert_eq!(parse_priority("9"), None);
         assert_eq!(parse_tags("warning, skull,,x"), vec!["warning", "skull", "x"]);
         assert!(parse_bool("yes") && !parse_bool("no"));
+    }
+
+    #[test]
+    fn rfc2047_headers() {
+        assert_eq!(decode_header("=?UTF-8?B?QmFja3VwIOKchQ==?="), "Backup \u{2705}");
+        assert_eq!(decode_header("=?utf-8?q?Caf=C3=A9_ok?="), "Caf\u{e9} ok");
+        // Whitespace between adjacent encoded words is dropped, but kept around plain text.
+        assert_eq!(decode_header("=?UTF-8?Q?a?= =?UTF-8?Q?b?= c"), "ab c");
+        assert_eq!(decode_header("x =?ISO-8859-1?Q?=E9?="), "x \u{e9}");
+        assert_eq!(decode_header("=?UTF-8?B?w6k?="), "\u{e9}");
+        // Malformed or unsupported words pass through.
+        for raw in ["plain", "=?UTF-8?B?***?=", "=?UTF-8?X?abc?=", "=?KOI8-R?B?QQ==?=", "=?UTF-8?Q?=Z?=", "=?broken"] {
+            assert_eq!(decode_header(raw), raw);
+        }
     }
 
     #[test]
