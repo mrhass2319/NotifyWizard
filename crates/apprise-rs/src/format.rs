@@ -126,6 +126,19 @@ pub fn sanitize_html(html: &str) -> String {
     ammonia::Builder::default().link_rel(Some("noopener noreferrer")).clean(html).to_string()
 }
 
+/// HTML and plain-text parts for an email. Trusted HTML documents (see
+/// [`crate::Message::trusted_html`]) are kept verbatim so layout and inline
+/// CSS survive; everything else goes through [`sanitize_html`].
+pub(crate) fn email_parts(msg: &crate::Message) -> (String, String) {
+    if msg.trusted_html && msg.format == BodyFormat::Html {
+        let text = msg.alt_text.clone().unwrap_or_else(|| html_to_text(&msg.body));
+        return (msg.body.clone(), text);
+    }
+    let html = sanitize_html(&convert(&msg.body, msg.format, BodyFormat::Html));
+    let text = msg.alt_text.clone().unwrap_or_else(|| convert(&msg.body, msg.format, BodyFormat::Text));
+    (html, text)
+}
+
 /// Restrict HTML to a small tag set (e.g. Telegram/Pushover), converting block
 /// tags into newlines.
 pub fn restrict_html(html: &str, allowed: &[&'static str]) -> String {
@@ -239,5 +252,29 @@ mod tests {
         assert_eq!(truncate("🎉🎉🎉", 2), "🎉…");
         assert_eq!(truncate("abc", 3), "abc");
         assert_eq!(truncate("abc", 0), "");
+    }
+
+    #[test]
+    fn email_parts_keep_trusted_documents_and_sanitize_the_rest() {
+        let doc = "<!doctype html><html><head><style>.x{color:red}</style></head>\
+                   <body><table width=\"600\" style=\"background-color:#111\"><tr><td>Hi</td></tr></table></body></html>";
+        let trusted = crate::Message {
+            body: doc.into(),
+            format: BodyFormat::Html,
+            trusted_html: true,
+            alt_text: Some("Hi (text)".into()),
+            ..Default::default()
+        };
+        assert_eq!(email_parts(&trusted), (doc.to_string(), "Hi (text)".to_string()));
+
+        // Same body without the flag: strict sanitizer strips layout and CSS.
+        let untrusted = crate::Message { trusted_html: false, alt_text: None, ..trusted.clone() };
+        let (html, text) = email_parts(&untrusted);
+        assert!(!html.contains("<style") && !html.contains("style=") && !html.contains("width="), "{html}");
+        assert!(html.contains("Hi") && text.contains("Hi"));
+
+        // The flag only applies to HTML bodies.
+        let md = crate::Message { body: "<script>x</script>**b**".into(), format: BodyFormat::Markdown, ..trusted };
+        assert!(!email_parts(&md).0.contains("<script"));
     }
 }

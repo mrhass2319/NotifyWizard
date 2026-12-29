@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-29
+
+### Fixed
+- **Apprise emails now look the same as Resend emails.** Apprise email services (`mailto://`/`mailtos://`, SendGrid, Mailgun, SES, Postmark, Brevo, Office 365 and the other email APIs) re-sanitized the rendered email with a strict default policy. That stripped the layout, inline CSS, `<style>` block and table attributes, leaving a broken, unstyled message. The hub now marks its own already-sanitized email document as trusted, and these services send it unchanged with the rendered text part as the plain-text alternative. HTML from any other source is still sanitized, and the trusted flag can't be set from a deserialized payload.
+- **Chat services no longer receive the email layout.** HTML-capable chat services (Telegram, Pushover, Matrix, Apprise API and others) were sent the whole email document, including hidden preview text and footer. They now get the template's Markdown part, or plain text.
+
 ## [0.3.0] - 2026-12-29
 
 ### Added

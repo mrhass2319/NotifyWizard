@@ -116,10 +116,13 @@ Templates use a **restricted MiniJinja** dialect. A template set has up to four 
 |---|---|
 | `subject` | Title / email subject (control characters stripped, max 200 characters) |
 | `text` | Plain-text body (always required) |
-| `markdown` | Optional; used by services that support Markdown |
-| `html` | Optional; used by services that support HTML (e.g. email). Sanitized and wrapped in the built-in email layout |
+| `markdown` | Optional; used by chat services that support Markdown or HTML (Telegram, Discord, Matrix, ntfy…) |
+| `html` | Optional; the email body. Sanitized and wrapped in the built-in email layout. If absent, the email body is built from `markdown`, else `text` |
 
-Body selection per destination: **HTML** if the service supports it and an HTML part exists, otherwise **Markdown** if supported, otherwise **text**.
+Body selection per destination:
+
+- **Email** (Resend and Apprise email services such as `mailto://`/`mailtos://`, SendGrid, Mailgun, SES, Postmark, Brevo, Office 365): the complete HTML email, identical to what Resend sends, with the `text` part as the plain-text alternative.
+- **Other services:** **Markdown** if the service supports Markdown or HTML and a Markdown part exists, otherwise **text**. The email layout is never sent to chat services.
 
 ### Built-in templates
 

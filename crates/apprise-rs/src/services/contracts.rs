@@ -23,7 +23,13 @@ const TB: &str = "Alert \"1\" <&>\r\nLine1 & <b>x</b>\nLine2 'q' ü";
 const T_HTML: &str = "Alert &quot;1&quot; &lt;&amp;&gt;";
 
 fn msg() -> Message {
-    Message { title: T.into(), body: B.into(), format: BodyFormat::Text, notify_type: NotifyType::Failure }
+    Message {
+        title: T.into(),
+        body: B.into(),
+        format: BodyFormat::Text,
+        notify_type: NotifyType::Failure,
+        ..Default::default()
+    }
 }
 
 enum Check {

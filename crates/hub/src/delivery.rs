@@ -99,23 +99,42 @@ pub fn notify_type(sev: Severity) -> apprise_rs::NotifyType {
     }
 }
 
-/// Pick the richest body the service supports.
-pub fn choose_body(
+/// Build the Apprise message for a service.
+///
+/// Email services get the complete HTML email document (the same one Resend
+/// sends), marked trusted because the template renderer already sanitized it,
+/// plus the rendered plain-text part. Chat-style services get the Markdown
+/// part when they accept Markdown or HTML (the email layout makes no sense in
+/// a chat message), else plain text.
+pub fn apprise_message(
     rendered: &Rendered,
-    supports_html: bool,
-    supports_markdown: bool,
-) -> (String, apprise_rs::BodyFormat) {
-    if supports_html {
+    service: &apprise_rs::ServiceInfo,
+    severity: Severity,
+) -> apprise_rs::Message {
+    let base = apprise_rs::Message {
+        title: rendered.subject.clone(),
+        body: rendered.text.clone(),
+        format: apprise_rs::BodyFormat::Text,
+        notify_type: notify_type(severity),
+        ..Default::default()
+    };
+    if service.is_email() {
         if let Some(h) = &rendered.html {
-            return (h.clone(), apprise_rs::BodyFormat::Html);
+            return apprise_rs::Message {
+                body: h.clone(),
+                format: apprise_rs::BodyFormat::Html,
+                trusted_html: true,
+                alt_text: Some(rendered.text.clone()),
+                ..base
+            };
         }
     }
-    if supports_markdown {
+    if service.supports_markdown || service.supports_html {
         if let Some(m) = &rendered.markdown {
-            return (m.clone(), apprise_rs::BodyFormat::Markdown);
+            return apprise_rs::Message { body: m.clone(), format: apprise_rs::BodyFormat::Markdown, ..base };
         }
     }
-    (rendered.text.clone(), apprise_rs::BodyFormat::Text)
+    base
 }
 
 pub fn egress_policy(settings: &Settings) -> apprise_rs::EgressPolicy {
@@ -186,14 +205,7 @@ pub async fn send_rendered_with_ids(
                 Ok(t) => t,
                 Err(e) => return (SendResult::Rejected(format!("transport policy: {e}")), Vec::new()),
             };
-            let info = notifier.service();
-            let (body, format) = choose_body(rendered, info.supports_html, info.supports_markdown);
-            let msg = apprise_rs::Message {
-                title: rendered.subject.clone(),
-                body,
-                format,
-                notify_type: notify_type(severity),
-            };
+            let msg = apprise_message(rendered, notifier.service(), severity);
             let r = match notifier.send(&transport, &msg).await {
                 apprise_rs::Outcome::Accepted { provider_id } => SendResult::Accepted { provider_id },
                 apprise_rs::Outcome::Rejected { reason } => SendResult::Rejected(reason),
@@ -589,10 +601,37 @@ mod tests {
     }
 
     #[test]
-    fn body_choice() {
-        let r = Rendered { subject: "s".into(), text: "t".into(), markdown: Some("m".into()), html: Some("h".into()) };
-        assert_eq!(choose_body(&r, true, true).1, apprise_rs::BodyFormat::Html);
-        assert_eq!(choose_body(&r, false, true).1, apprise_rs::BodyFormat::Markdown);
-        assert_eq!(choose_body(&r, false, false).0, "t");
+    fn apprise_message_matches_resend_email_and_suits_chat() {
+        use shared_types::{AppKind, EventKind};
+        let ev = templates::sample_event(AppKind::Sonarr, EventKind::Imported);
+        let set = templates::builtin_for(AppKind::Sonarr, EventKind::Imported).set;
+        let ctx = RenderContext { brand: "NotifyWizard".into(), source_name: "Sonarr".into(), ..Default::default() };
+        let r = templates::render(&set, &ev, &ctx).expect("render");
+        let doc = r.html.clone().expect("html");
+        assert!(doc.contains("<style") && doc.contains("style=\""), "layout keeps CSS");
+        let info = |url: &str| apprise_rs::parse(url).expect("url").service();
+
+        // Email gets the exact document Resend sends, trusted, with the text part.
+        let m = apprise_message(&r, info("mailtos://me:pw@example.com?to=ops@example.com"), Severity::Info);
+        assert_eq!((m.format, m.trusted_html, m.body.as_str()), (apprise_rs::BodyFormat::Html, true, doc.as_str()));
+        assert_eq!(m.alt_text.as_deref(), Some(r.text.as_str()));
+        assert_eq!(m.title, r.subject);
+        let m = apprise_message(&r, info("sendgrid://abcd1234:me@example.com/ops@example.com"), Severity::Info);
+        assert!(m.trusted_html && m.body == doc);
+
+        // HTML-capable chat services get Markdown, never the email layout.
+        let m =
+            apprise_message(&r, info("tgram://123456789:AAbbCCddEEffGGhhIIjjKKllMMnnOOppQQr/12345"), Severity::Info);
+        assert_eq!(m.format, apprise_rs::BodyFormat::Markdown);
+        assert!(!m.trusted_html && !m.body.contains("<style"));
+
+        // No Markdown part: plain text.
+        let plain = Rendered { markdown: None, ..r.clone() };
+        let m = apprise_message(
+            &plain,
+            info("tgram://123456789:AAbbCCddEEffGGhhIIjjKKllMMnnOOppQQr/12345"),
+            Severity::Info,
+        );
+        assert_eq!((m.format, m.body.as_str(), m.trusted_html), (apprise_rs::BodyFormat::Text, r.text.as_str(), false));
     }
 }

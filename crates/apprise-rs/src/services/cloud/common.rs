@@ -9,9 +9,9 @@ use base64::Engine as _;
 use secrecy::SecretString;
 
 use super::super::*;
-use crate::format::{convert, sanitize_html, title_text};
+use crate::format::{email_parts, title_text};
 use crate::url::AppriseUrl;
-use crate::{BodyFormat, Message};
+use crate::Message;
 
 pub(crate) const EMPTY_SUBJECT: &str = "<no subject>";
 
@@ -208,8 +208,7 @@ impl Content {
     pub(crate) fn new(message: &Message, html_default: bool, empty_subject: &str) -> Self {
         let title = title_text(message);
         let subject = if title.is_empty() { empty_subject.to_string() } else { title };
-        let html = sanitize_html(&convert(&message.body, message.format, BodyFormat::Html));
-        let text = convert(&message.body, message.format, BodyFormat::Text);
+        let (html, text) = email_parts(message);
         Self { subject, html, text, is_html: html_default }
     }
 

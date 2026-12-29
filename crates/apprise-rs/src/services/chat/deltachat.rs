@@ -78,7 +78,13 @@ impl Notifier for DeltaChat {
 
     async fn send(&self, transport: &Transport, message: &Message) -> Outcome {
         let body = merged(message, BodyFormat::Text, None);
-        let msg = Message { title: subject(&body), body, format: BodyFormat::Text, notify_type: message.notify_type };
+        let msg = Message {
+            title: subject(&body),
+            body,
+            format: BodyFormat::Text,
+            notify_type: message.notify_type,
+            ..Default::default()
+        };
         self.email.send(transport, &msg).await
     }
 }

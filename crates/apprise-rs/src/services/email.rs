@@ -13,7 +13,7 @@ use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
 use secrecy::SecretString;
 
 use super::*;
-use crate::format::{convert, sanitize_html, title_text};
+use crate::format::{email_parts, title_text};
 use crate::transport::{redact, rejected};
 use crate::url::{validate_hostname, AppriseUrl};
 use crate::{BodyFormat, Message, Transport};
@@ -182,9 +182,8 @@ impl Email {
         }
         let built = match message.format {
             BodyFormat::Text => b.singlepart(SinglePart::plain(message.body.clone())),
-            fmt => {
-                let html = sanitize_html(&convert(&message.body, fmt, BodyFormat::Html));
-                let text = convert(&message.body, fmt, BodyFormat::Text);
+            _ => {
+                let (html, text) = email_parts(message);
                 b.multipart(MultiPart::alternative_plain_html(text, html))
             }
         };
@@ -301,6 +300,7 @@ mod tests {
             body: "Line1 & <b>x</b>\nLine2".into(),
             format,
             notify_type: NotifyType::Failure,
+            ..Default::default()
         }
     }
 

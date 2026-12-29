@@ -42,6 +42,17 @@ pub struct Message {
     pub body: String,
     pub format: BodyFormat,
     pub notify_type: NotifyType,
+    /// Set only by callers that built `body` themselves as a complete,
+    /// already-sanitized HTML email document (e.g. the hub's template
+    /// renderer). Email services then send it verbatim instead of re-running
+    /// the strict sanitizer, which would strip the layout and inline CSS.
+    /// Never deserialized, so untrusted payloads cannot set it.
+    #[serde(skip)]
+    pub trusted_html: bool,
+    /// Optional plain-text alternative for multipart email (otherwise derived
+    /// from `body`).
+    #[serde(skip)]
+    pub alt_text: Option<String>,
 }
 
 /// Normalized provider outcome.
@@ -119,6 +130,35 @@ pub trait Notifier: Send + Sync {
     /// Hosts this notifier will connect to (for allowlist approval in the UI).
     fn target_hosts(&self) -> Vec<String>;
     async fn send(&self, transport: &Transport, message: &Message) -> Outcome;
+}
+
+/// Services whose HTML body is delivered as an email (SMTP or an email API).
+/// These render a full HTML email document well; chat-style services do not.
+pub const EMAIL_SERVICE_IDS: &[&str] = &[
+    "email",
+    "acs",
+    "brevo",
+    "groundmail",
+    "mailersend",
+    "mailgun",
+    "office365",
+    "pingram",
+    "postmark",
+    "resend",
+    "sendgrid",
+    "sendpulse",
+    "sequenzy",
+    "ses",
+    "smtp2go",
+    "sparkpost",
+    "unlimitedmessaging",
+];
+
+impl ServiceInfo {
+    /// True when the service delivers its HTML body as an email.
+    pub fn is_email(&self) -> bool {
+        self.supports_html && EMAIL_SERVICE_IDS.contains(&self.id)
+    }
 }
 
 /// Maximum accepted notification URL length.
