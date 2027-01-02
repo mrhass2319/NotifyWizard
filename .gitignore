@@ -4,3 +4,4 @@ target-*/
 *.env
 dist/
 __pycache__/
+.DS_Store
