@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- Update `ammonia` to 4.2.9 to address RUSTSEC-2026-0756.
+
 ## [0.3.1] - 2026-12-29
 
 ### Fixed
